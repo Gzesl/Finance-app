@@ -359,19 +359,10 @@ class MizanViewModel(
         }
     }
 
-    fun updateGitHubRepoSlug(slug: String) {
-        viewModelScope.launch {
-            repository.updateSettings { it.copy(githubRepoSlug = slug.trim()) }
-            statusMessageFlow.value = "تم حفظ مسار المستودع"
-        }
-    }
-
     fun checkForUpdates() {
-        val repoSlug = uiState.value.settings.githubRepoSlug
         updateStateFlow.value = UpdateUiState.Checking
         viewModelScope.launch {
             val result = GitHubUpdateChecker.checkLatestRelease(
-                repoSlug = repoSlug,
                 currentVersionName = BuildConfig.VERSION_NAME
             )
             updateStateFlow.value = UpdateUiState.Result(result)

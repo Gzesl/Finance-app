@@ -120,7 +120,6 @@ class UpdateCheckWorker(
         if (!settings.autoUpdateCheckEnabled) return Result.success()
 
         val result = GitHubUpdateChecker.checkLatestRelease(
-            repoSlug = settings.githubRepoSlug,
             currentVersionName = BuildConfig.VERSION_NAME
         )
 
@@ -133,7 +132,7 @@ class UpdateCheckWorker(
                 channelId = NotificationHelper.CHANNEL_UPDATES,
                 notificationId = 1003,
                 title = "يتوفر تحديث جديد (${result.latestVersion})",
-                body = "افتح الإعدادات واضغط البحث عن تحديث للانتقال إلى صفحة الإصدار الجديد."
+                body = "افتح الإعدادات واضغط «البحث عن تحديث» لتنزيل الإصدار الجديد وتثبيته."
             )
         }
         return Result.success()
@@ -153,14 +152,14 @@ object WorkScheduler {
         ).setInitialDelay(12, TimeUnit.HOURS).build()
 
         val updateWork = PeriodicWorkRequestBuilder<UpdateCheckWorker>(
-            24, TimeUnit.HOURS
+            12, TimeUnit.HOURS
         )
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
                     .build()
             )
-            .setInitialDelay(2, TimeUnit.HOURS)
+            .setInitialDelay(1, TimeUnit.HOURS)
             .build()
 
         wm.enqueueUniquePeriodicWork(
@@ -175,7 +174,7 @@ object WorkScheduler {
         )
         wm.enqueueUniquePeriodicWork(
             "mizan_update_check",
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             updateWork
         )
     }

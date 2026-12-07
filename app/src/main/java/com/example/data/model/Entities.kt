@@ -17,7 +17,7 @@ data class BudgetSettingsEntity(
     val billReminderEnabled: Boolean = true,
     val autoUpdateCheckEnabled: Boolean = true,
     val autoSaveParsedNotifications: Boolean = false,
-    val githubRepoSlug: String = "saadalharby/Mizan25",
+    val githubRepoSlug: String = "Gzesl/Finance-app",
     val lastKnownRemoteVersion: String? = null
 )
 

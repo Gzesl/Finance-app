@@ -1,78 +1,136 @@
-name: Android CI & Release
+name: Android Build & Release
 
 on:
   push:
     branches: [ main ]
-    tags: [ 'v*' ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
-    inputs:
-      version_name:
-        description: 'Optional semantic version override (e.g. 1.2.0)'
-        required: false
-        default: ''
 
 permissions:
   contents: write
 
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      HAS_SIGNING_SECRET: ${{ secrets.SIGNING_KEYSTORE_BASE64 != '' }}
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
-      - name: Compute automated versionCode and versionName
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Compute version
         id: version
         run: |
-          COMMIT_COUNT=$(git rev-list --count HEAD 2>/dev/null || echo "1")
-          VERSION_CODE=$((COMMIT_COUNT + github.run_number))
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ github.event.inputs.version_name }}" ]]; then
-            VERSION_NAME="${{ github.event.inputs.version_name }}"
-          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            VERSION_NAME="${GITHUB_REF#refs/tags/v}"
+          # versionCode grows by one on every run of this workflow.
+          VERSION_CODE=$(( ${{ github.run_number }} + 1 ))
+          VERSION_NAME="1.0.${VERSION_CODE}"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Building versionName=${VERSION_NAME} versionCode=${VERSION_CODE}"
+
+      - name: Restore CI signing key
+        if: env.HAS_SIGNING_SECRET != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.masareef-signing
+          key: masareef-signing-key-v1
+
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            {
+              echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"
+              echo "SIGNING_STORE_PASSWORD=$STORE_PASSWORD"
+              echo "SIGNING_KEY_ALIAS=$KEY_ALIAS"
+              echo "SIGNING_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Using signing key from repository secrets."
           else
-            VERSION_NAME="1.0.${VERSION_CODE}"
+            DIR="$HOME/.masareef-signing"
+            mkdir -p "$DIR"
+            if [ ! -f "$DIR/release.jks" ]; then
+              PASS=$(openssl rand -hex 16)
+              keytool -genkeypair -keystore "$DIR/release.jks" -storetype PKCS12 \
+                -alias masareef -keyalg RSA -keysize 2048 -validity 10000 \
+                -storepass "$PASS" -keypass "$PASS" -dname "CN=Masareef, C=SA"
+              echo "$PASS" > "$DIR/pass"
+              echo "::warning::Generated a new CI signing key. Add SIGNING_* secrets for a permanent key."
+            fi
+            PASS=$(cat "$DIR/pass")
+            echo "::add-mask::$PASS"
+            {
+              echo "SIGNING_KEYSTORE_PATH=$DIR/release.jks"
+              echo "SIGNING_STORE_PASSWORD=$PASS"
+              echo "SIGNING_KEY_ALIAS=masareef"
+              echo "SIGNING_KEY_PASSWORD=$PASS"
+            } >> "$GITHUB_ENV"
+            echo "Using cached CI signing key."
           fi
-          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
-          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Run unit tests
         run: |
-          gradle :app:testDebugUnitTest \
-            -PversionCode=${{ steps.version.outputs.version_code }} \
-            -PversionName=${{ steps.version.outputs.version_name }}
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest \
+            -PversionCode=${{ steps.version.outputs.code }} \
+            -PversionName=${{ steps.version.outputs.name }} \
+            -PupdateRepo=${{ github.repository }} 2>&1 | tee "$RUNNER_TEMP/test.log"
 
-      - name: Build Debug APK
+      - name: Build release APK
         run: |
-          gradle :app:assembleDebug \
-            -PversionCode=${{ steps.version.outputs.version_code }} \
-            -PversionName=${{ steps.version.outputs.version_name }}
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace :app:assembleRelease \
+            -PversionCode=${{ steps.version.outputs.code }} \
+            -PversionName=${{ steps.version.outputs.name }} \
+            -PupdateRepo=${{ github.repository }} 2>&1 | tee "$RUNNER_TEMP/build.log"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/Masareef-v${{ steps.version.outputs.name }}.apk"
+
+      - name: Report build errors
+        if: failure()
+        run: |
+          cat "$RUNNER_TEMP"/*.log 2>/dev/null \
+            | grep -E '^(e: |> |FAILURE|What went wrong|.*error:)' \
+            | head -40 | while IFS= read -r line; do echo "::error::${line}"; done || true
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mizan25-v${{ steps.version.outputs.version_name }}
-          path: app/build/outputs/apk/debug/*.apk
+          name: Masareef-v${{ steps.version.outputs.name }}
+          path: dist/*.apk
 
       - name: Publish GitHub Release
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.version_name }}
-          name: Masareef v${{ steps.version.outputs.version_name }}
+          tag_name: v${{ steps.version.outputs.name }}
+          name: مصاريف v${{ steps.version.outputs.name }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
-          files: app/build/outputs/apk/debug/*.apk
+          make_latest: 'true'
+          files: dist/*.apk

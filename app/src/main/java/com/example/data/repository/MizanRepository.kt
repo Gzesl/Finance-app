@@ -81,7 +81,7 @@ class MizanRepository(
                 dao.insertObligations(
                     listOf(
                         FixedObligationEntity(
-                            name = "تحويل للطفيه",
+                            name = "تحويل لطفية",
                             defaultAmount = 1800.0,
                             minRangeAmount = 1300.0,
                             maxRangeAmount = 2300.0,

@@ -235,7 +235,6 @@ fun MizanApp(
                                 uiState = uiState,
                                 onSaveSalaryAndPayday = viewModel::updateSalaryAndPayday,
                                 onUpdateAlertSettings = viewModel::updateAlertSettings,
-                                onSaveGitHubRepo = viewModel::updateGitHubRepoSlug,
                                 onCheckForUpdates = viewModel::checkForUpdates,
                                 onExportBackupJson = viewModel::exportBackupJson,
                                 onImportBackupJson = viewModel::importBackupJson,

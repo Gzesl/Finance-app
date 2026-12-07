@@ -1,5 +1,6 @@
 package com.example.network
 
+import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -29,7 +30,8 @@ sealed interface UpdateCheckResult {
         val latestVersion: String,
         val releaseNotes: String,
         val downloadUrl: String,
-        val releasePageUrl: String
+        val releasePageUrl: String,
+        val isDirectApk: Boolean
     ) : UpdateCheckResult
 
     data class UpToDate(val currentVersion: String) : UpdateCheckResult
@@ -45,9 +47,10 @@ object GitHubUpdateChecker {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** Checks the public Releases feed of [repoSlug] (owner/repo). No token is sent. */
     suspend fun checkLatestRelease(
-        repoSlug: String,
-        currentVersionName: String
+        currentVersionName: String,
+        repoSlug: String = BuildConfig.UPDATE_REPO
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
         val cleanSlug = repoSlug.trim().removePrefix("https://github.com/").trim('/')
         if (!cleanSlug.contains("/") || cleanSlug.split("/").size != 2) {
@@ -58,7 +61,7 @@ object GitHubUpdateChecker {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "Mizan25-Android/$currentVersionName")
+            .header("User-Agent", "Masareef-Android/$currentVersionName")
             .get()
             .build()
 
@@ -66,7 +69,7 @@ object GitHubUpdateChecker {
             client.newCall(request).execute().use { response ->
                 when {
                     response.code == 404 -> {
-                        UpdateCheckResult.Error("لا توجد إصدارات منشورة في المستودع ($cleanSlug) حتى الآن")
+                        UpdateCheckResult.Error("لا توجد إصدارات منشورة حتى الآن، أو أن المستودع غير عام")
                     }
                     response.code == 403 -> {
                         UpdateCheckResult.Error("تم تجاوز حد الطلبات العام مؤقتاً، حاول لاحقاً")
@@ -89,7 +92,8 @@ object GitHubUpdateChecker {
                                 latestVersion = release.tagName,
                                 releaseNotes = release.body.ifBlank { "يتوفر إصدار جديد من التطبيق." },
                                 downloadUrl = apkAsset?.browserDownloadUrl ?: release.htmlUrl,
-                                releasePageUrl = release.htmlUrl
+                                releasePageUrl = release.htmlUrl,
+                                isDirectApk = apkAsset != null
                             )
                         } else {
                             UpdateCheckResult.UpToDate(currentVersionName)

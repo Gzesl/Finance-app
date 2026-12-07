@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -37,6 +36,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -62,6 +62,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.domain.BankMessageParser
+import com.example.network.ApkUpdateInstaller
 import com.example.network.UpdateCheckResult
 import com.example.service.BankNotificationListenerService
 import com.example.ui.theme.AmberSecondary
@@ -87,7 +88,6 @@ fun SettingsScreen(
     uiState: MizanUiState,
     onSaveSalaryAndPayday: (defaultSalary: Double, bankName: String, paydayDay: Int, cycleOverride: Double?) -> Unit,
     onUpdateAlertSettings: (daily: Boolean, bills: Boolean, updates: Boolean, autoSave: Boolean) -> Unit,
-    onSaveGitHubRepo: (String) -> Unit,
     onCheckForUpdates: () -> Unit,
     onExportBackupJson: suspend () -> String,
     onImportBackupJson: (String) -> Unit,
@@ -110,9 +110,9 @@ fun SettingsScreen(
     var cycleOverrideText by remember(uiState.hasSalaryOverrideForCycle, uiState.effectiveSalary) {
         mutableStateOf(if (uiState.hasSalaryOverrideForCycle) uiState.effectiveSalary.toInt().toString() else "")
     }
-    var repoSlugText by remember(uiState.settings.githubRepoSlug) {
-        mutableStateOf(uiState.settings.githubRepoSlug)
-    }
+    // -1f = idle, -2f = indeterminate download, 0f..1f = progress
+    var downloadProgress by remember { mutableStateOf(-1f) }
+    val isDownloading = downloadProgress != -1f
 
     var listenerEnabled by remember {
         mutableStateOf(BankNotificationListenerService.isNotificationAccessEnabled(context))
@@ -425,9 +425,9 @@ fun SettingsScreen(
             }
         }
 
-        // Token-Free GitHub Releases Check
+        // App updates from the public GitHub Releases feed
         item {
-            SettingsSectionCard(title = "تحديثات التطبيق (بدون توكن)") {
+            SettingsSectionCard(title = "تحديثات التطبيق") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -448,54 +448,26 @@ fun SettingsScreen(
                     }
                 }
 
-                OutlinedTextField(
-                    value = repoSlugText,
-                    onValueChange = { repoSlugText = it },
-                    label = { Text("مستودع GitHub العام (owner/repo)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Button(
+                    onClick = onCheckForUpdates,
+                    enabled = uiState.updateState !is UpdateUiState.Checking && !isDownloading,
+                    colors = ButtonDefaults.buttonColors(containerColor = SkyTertiary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("check_update_button")
                 ) {
-                    Button(
-                        onClick = {
-                            if (repoSlugText.trim() != uiState.settings.githubRepoSlug) {
-                                onSaveGitHubRepo(repoSlugText)
-                            }
-                            onCheckForUpdates()
-                        },
-                        enabled = uiState.updateState !is UpdateUiState.Checking,
-                        colors = ButtonDefaults.buttonColors(containerColor = SkyTertiary),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("check_update_button")
-                    ) {
-                        if (uiState.updateState is UpdateUiState.Checking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = ObsidianSurface
-                            )
-                        } else {
-                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text("البحث عن تحديث", fontWeight = FontWeight.SemiBold)
+                    if (uiState.updateState is UpdateUiState.Checking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = ObsidianSurface
+                        )
+                    } else {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
-
-                    if (repoSlugText.trim() != uiState.settings.githubRepoSlug) {
-                        OutlinedButton(
-                            onClick = { onSaveGitHubRepo(repoSlugText) },
-                            border = BorderStroke(1.dp, ObsidianOutline),
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Text("حفظ")
-                        }
-                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text("البحث عن تحديث", fontWeight = FontWeight.SemiBold)
                 }
 
                 if (uiState.updateState is UpdateUiState.Result) {
@@ -544,19 +516,63 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondary
                                     )
+                                    if (isDownloading) {
+                                        if (downloadProgress >= 0f) {
+                                            LinearProgressIndicator(
+                                                progress = { downloadProgress },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                color = EmeraldPrimary
+                                            )
+                                            Text(
+                                                text = "جارٍ التنزيل… ${(downloadProgress * 100).toInt()}٪",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = TextSecondary
+                                            )
+                                        } else {
+                                            LinearProgressIndicator(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                color = EmeraldPrimary
+                                            )
+                                        }
+                                    }
                                     Button(
                                         onClick = {
-                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(res.downloadUrl))
-                                            runCatching { context.startActivity(intent) }
+                                            when {
+                                                !res.isDirectApk -> {
+                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(res.releasePageUrl))
+                                                    runCatching { context.startActivity(intent) }
+                                                }
+                                                !ApkUpdateInstaller.canInstallPackages(context) -> {
+                                                    onShowMessage("اسمح للتطبيق بتثبيت التحديثات ثم اضغط مرة أخرى")
+                                                    ApkUpdateInstaller.openInstallPermissionSettings(context)
+                                                }
+                                                else -> {
+                                                    downloadProgress = 0f
+                                                    scope.launch {
+                                                        val file = ApkUpdateInstaller.download(context, res.downloadUrl) { p ->
+                                                            downloadProgress = if (p < 0f) -2f else p
+                                                        }
+                                                        downloadProgress = -1f
+                                                        file.onSuccess { apk ->
+                                                            if (!ApkUpdateInstaller.install(context, apk)) {
+                                                                onShowMessage("تعذر فتح مثبّت الحزم")
+                                                            }
+                                                        }.onFailure {
+                                                            onShowMessage("فشل تنزيل التحديث، تحقق من الاتصال وحاول مجدداً")
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         },
+                                        enabled = !isDownloading,
                                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("install_update_button")
                                     ) {
                                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("فتح رابط التحميل")
-                                        Spacer(Modifier.width(4.dp))
-                                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text(if (res.isDirectApk) "تنزيل التحديث وتثبيته" else "فتح صفحة الإصدار")
                                     }
                                 }
                             }

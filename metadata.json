@@ -1,6 +1,0 @@
-{
-  "name": "مصاريف",
-  "description": "إدارة المصاريف والديون والالتزامات الشهرية وفق دورة الراتب يوم ٢٥ مع حساب الحد اليومي الآمن للصرف",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

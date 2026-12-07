@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.model.BudgetSettingsEntity
 import com.example.data.model.DebtEntity
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseEntity
@@ -114,5 +115,19 @@ class MizanEngineUnitTest {
         assertTrue(GitHubUpdateChecker.isRemoteNewer("1.0.2", "1.0.1"))
         assertFalse(GitHubUpdateChecker.isRemoteNewer("1.0.0", "1.0.0"))
         assertFalse(GitHubUpdateChecker.isRemoteNewer("1.0.0", "1.1.0"))
+    }
+
+    @Test
+    fun `version comparator orders CI build numbers numerically`() {
+        assertTrue(GitHubUpdateChecker.isRemoteNewer("v1.0.12", "1.0.9"))
+        assertFalse(GitHubUpdateChecker.isRemoteNewer("v1.0.9", "1.0.12"))
+    }
+
+    @Test
+    fun `default settings use Al Rajhi salary 6886 paid on the 25th`() {
+        val defaults = BudgetSettingsEntity()
+        assertEquals(6886.0, defaults.monthlySalary, 0.0)
+        assertEquals(25, defaults.paydayDay)
+        assertEquals("الراجحي", defaults.bankName)
     }
 }
