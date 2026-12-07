@@ -77,44 +77,6 @@ class MizanRepository(
             if (dao.getSettingsOnce() == null) {
                 dao.upsertSettings(BudgetSettingsEntity())
             }
-            if (dao.countObligations() == 0) {
-                dao.insertObligations(
-                    listOf(
-                        FixedObligationEntity(
-                            name = "تحويل لطفية",
-                            defaultAmount = 1800.0,
-                            minRangeAmount = 1300.0,
-                            maxRangeAmount = 2300.0,
-                            sortOrder = 1
-                        ),
-                        FixedObligationEntity(
-                            name = "دواء فوندايو",
-                            defaultAmount = 815.0,
-                            sortOrder = 2
-                        ),
-                        FixedObligationEntity(
-                            name = "فواتير سداد",
-                            defaultAmount = 301.0,
-                            sortOrder = 3
-                        ),
-                        FixedObligationEntity(
-                            name = "تحويل لمجدي",
-                            defaultAmount = 200.0,
-                            sortOrder = 4
-                        )
-                    )
-                )
-            }
-            if (dao.countDebts() == 0) {
-                dao.insertDebt(
-                    DebtEntity(
-                        name = "البطاقة الائتمانية",
-                        initialBalance = 2700.0,
-                        remainingBalance = 2700.0,
-                        monthlyInstallment = 500.0
-                    )
-                )
-            }
         }
     }
 

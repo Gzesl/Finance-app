@@ -230,7 +230,7 @@ fun BankSmsParserSheet(
     }
 
     val sampleMessages = listOf(
-        "الراجحي\nشراء بمبلغ 64.50 ر.س من أسواق التميمي عبر بطاقة *4821",
+        "البنك\nشراء بمبلغ 64.50 ر.س من أسواق التميمي عبر بطاقة *4821",
         "عملية شراء: 22.00 SAR لدى STARBUCKS البطاقة: 1094",
         "خصم مبلغ 115.00 ريال من صيدلية النهدي مدى"
     )
@@ -308,7 +308,7 @@ fun BankSmsParserSheet(
                     border = BorderStroke(1.dp, SkyTertiary.copy(alpha = 0.5f)),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("تجربة مثال الراجحي")
+                    Text("تجربة رسالة مثال")
                 }
             }
 

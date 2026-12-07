@@ -108,7 +108,7 @@ object BankMessageParser {
     fun suggestCategory(text: String, merchant: String = ""): ExpenseCategory {
         val combined = "${text.lowercase()} ${merchant.lowercase()}"
         return when {
-            containsAny(combined, "صيدلية", "الدواء", "النهدي", "فوندايو", "دواء", "pharmacy", "dawaa", "nahdi", "boots") ->
+            containsAny(combined, "صيدلية", "الدواء", "النهدي", "دواء", "pharmacy", "dawaa", "nahdi", "boots") ->
                 ExpenseCategory.PHARMACY
             containsAny(combined, "بنزين", "الدريس", "أرامكو", "محطة", "نفط", "وقود", "سيارة", "غسيل", "petrol", "fuel", "aldrees", "aramco", "sasco", "uber", "careem") ->
                 ExpenseCategory.FUEL_CAR

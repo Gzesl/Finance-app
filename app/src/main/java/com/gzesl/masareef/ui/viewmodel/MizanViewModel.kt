@@ -57,11 +57,11 @@ data class MizanUiState(
     val isLoading: Boolean = true,
     val settings: BudgetSettingsEntity = BudgetSettingsEntity(),
     val cycleInfo: PaydayCycleInfo = PaydayCycleEngine.cycleForTimestamp(),
-    val effectiveSalary: Double = 6886.0,
+    val effectiveSalary: Double = 0.0,
     val hasSalaryOverrideForCycle: Boolean = false,
     val budgetSummary: BudgetSummary = PaydayCycleEngine.calculateBudgetSummary(
         cycle = PaydayCycleEngine.cycleForTimestamp(),
-        salary = 6886.0,
+        salary = 0.0,
         obligations = emptyList(),
         statuses = emptyList(),
         debts = emptyList(),
@@ -332,7 +332,7 @@ class MizanViewModel(
             repository.updateSettings {
                 it.copy(
                     monthlySalary = defaultSalary,
-                    bankName = bankName.trim().ifBlank { "الراجحي" },
+                    bankName = bankName.trim(),
                     paydayDay = paydayDay.coerceIn(1, 28)
                 )
             }

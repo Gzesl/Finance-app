@@ -55,17 +55,16 @@ class MizanEngineUnitTest {
         val cycle = PaydayCycleEngine.cycleForTimestamp(dec6, paydayDay = 25)
 
         val obligations = listOf(
-            FixedObligationEntity(id = 1, name = "تحويل للطفيه", defaultAmount = 1800.0),
-            FixedObligationEntity(id = 2, name = "دواء فوندايو", defaultAmount = 815.0),
-            FixedObligationEntity(id = 3, name = "فواتير سداد", defaultAmount = 301.0),
-            FixedObligationEntity(id = 4, name = "تحويل لمجدي", defaultAmount = 200.0)
+            FixedObligationEntity(id = 1, name = "إيجار", defaultAmount = 2000.0),
+            FixedObligationEntity(id = 2, name = "فواتير", defaultAmount = 500.0),
+            FixedObligationEntity(id = 3, name = "اشتراكات", defaultAmount = 100.0)
         )
         val debts = listOf(
             DebtEntity(
                 id = 1,
-                name = "البطاقة الائتمانية",
-                initialBalance = 2700.0,
-                remainingBalance = 2700.0,
+                name = "بطاقة ائتمانية",
+                initialBalance = 3000.0,
+                remainingBalance = 3000.0,
                 monthlyInstallment = 500.0
             )
         )
@@ -81,7 +80,7 @@ class MizanEngineUnitTest {
 
         val summary = PaydayCycleEngine.calculateBudgetSummary(
             cycle = cycle,
-            salary = 6886.0,
+            salary = 6000.0,
             obligations = obligations,
             statuses = emptyList(),
             debts = debts,
@@ -89,15 +88,15 @@ class MizanEngineUnitTest {
             nowMillis = dec6
         )
 
-        // 6886 - 3116 - 500 = 3270 spendable; 3270 - 270 = 3000 remaining; 3000 / 19 days
-        assertEquals(3116.0, summary.totalFixedObligations, 0.01)
+        // 6000 - 2600 - 500 = 2900 spendable; 2900 - 270 = 2630 remaining; 2630 / 19 days
+        assertEquals(2600.0, summary.totalFixedObligations, 0.01)
         assertEquals(500.0, summary.totalActiveDebtInstallments, 0.01)
-        assertEquals(3000.0, summary.remainingSpendableBalance, 0.01)
-        assertEquals(3000.0 / 19.0, summary.safeDailySpend, 0.01)
+        assertEquals(2630.0, summary.remainingSpendableBalance, 0.01)
+        assertEquals(2630.0 / 19.0, summary.safeDailySpend, 0.01)
     }
 
     @Test
-    fun `bank message parser extracts Al Rajhi Arabic purchase and ignores OTP`() {
+    fun `bank message parser extracts Arabic purchase and ignores OTP`() {
         val sms = "شراء بمبلغ 64.50 ر.س من أسواق التميمي عبر بطاقة *4821"
         val parsed = BankMessageParser.parse(sms)
         assertNotNull(parsed)
@@ -124,10 +123,10 @@ class MizanEngineUnitTest {
     }
 
     @Test
-    fun `default settings use Al Rajhi salary 6886 paid on the 25th`() {
+    fun `default settings start empty with payday on the 25th`() {
         val defaults = BudgetSettingsEntity()
-        assertEquals(6886.0, defaults.monthlySalary, 0.0)
+        assertEquals(0.0, defaults.monthlySalary, 0.0)
         assertEquals(25, defaults.paydayDay)
-        assertEquals("الراجحي", defaults.bankName)
+        assertEquals("", defaults.bankName)
     }
 }

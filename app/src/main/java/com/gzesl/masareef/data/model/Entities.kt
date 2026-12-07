@@ -10,8 +10,8 @@ import kotlinx.serialization.Serializable
 @Entity(tableName = "budget_settings")
 data class BudgetSettingsEntity(
     @PrimaryKey val id: Int = 1,
-    val monthlySalary: Double = 6886.0,
-    val bankName: String = "الراجحي",
+    val monthlySalary: Double = 0.0,
+    val bankName: String = "",
     val paydayDay: Int = 25,
     val dailyAlertEnabled: Boolean = true,
     val billReminderEnabled: Boolean = true,

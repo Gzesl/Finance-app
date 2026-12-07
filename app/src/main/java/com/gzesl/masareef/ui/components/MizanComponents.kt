@@ -144,7 +144,7 @@ fun CockpitHeroCard(
                         border = BorderStroke(1.dp, ObsidianOutline)
                     ) {
                         Text(
-                            text = "${summary.cycle.dateRangeArabic} • $bankName",
+                            text = if (bankName.isBlank()) summary.cycle.dateRangeArabic else "${summary.cycle.dateRangeArabic} • $bankName",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)

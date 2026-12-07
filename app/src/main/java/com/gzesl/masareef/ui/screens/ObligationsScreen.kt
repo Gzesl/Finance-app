@@ -401,7 +401,7 @@ private fun ObligationEnvelopeCard(
 
             AnimatedVisibility(visible = showQuickSlider && hasRange) {
                 val minR = item.obligation.minRangeAmount ?: 0.0
-                val maxR = item.obligation.maxRangeAmount ?: 2300.0
+                val maxR = item.obligation.maxRangeAmount ?: minR
                 Surface(
                     color = ObsidianSurfaceElevated,
                     shape = RoundedCornerShape(16.dp)
@@ -436,7 +436,7 @@ private fun ObligationEnvelopeCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(1300, 1500, 1800, 2000, 2300).forEach { preset ->
+                            rangePresets(minR, maxR).forEach { preset ->
                                 SuggestionChip(
                                     onClick = {
                                         sliderValue = preset.toFloat()
@@ -507,7 +507,7 @@ private fun EditObligationAmountDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf(1300, 1500, 1800, 2000, 2300).forEach { preset ->
+                        rangePresets(minR, maxR).forEach { preset ->
                             SuggestionChip(
                                 onClick = { amountText = preset.toString() },
                                 label = { Text("$preset") }
@@ -602,4 +602,13 @@ private fun AddObligationDialog(
             }
         }
     )
+}
+
+/** Five evenly spaced amounts across an obligation's range, rounded to 50. */
+private fun rangePresets(min: Double, max: Double): List<Int> {
+    if (max <= min) return listOf(min.roundToInt())
+    return (0..4).map { i ->
+        val v = min + (max - min) * i / 4.0
+        ((v / 50.0).roundToInt() * 50)
+    }.distinct()
 }
