@@ -1,0 +1,149 @@
+package com.gzesl.masareef
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.gzesl.masareef.data.local.MizanDatabase
+import com.gzesl.masareef.data.model.ExpenseCategory
+import com.gzesl.masareef.data.model.ExpenseEntity
+import com.gzesl.masareef.data.repository.AlertIngestResult
+import com.gzesl.masareef.data.repository.MizanRepository
+import com.gzesl.masareef.domain.IgnoreReason
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class BankAlertIngestTest {
+
+    private lateinit var db: MizanDatabase
+    private lateinit var repo: MizanRepository
+    private val bank = "com.alrajhiretailapp"
+    private val sms = "com.google.android.apps.messaging"
+    private val t0 = 1_765_000_000_000L
+
+    @Before
+    fun setUp() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, MizanDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repo = MizanRepository(db.mizanDao())
+        repo.ensureSeeded()
+        repo.updateSettings { it.copy(autoSaveParsedNotifications = true) }
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    private suspend fun expenses() = db.mizanDao().getAllExpensesOnce()
+
+    @Test
+    fun `stores the original notification details with the expense`() = runBlocking {
+        val result = repo.recordIncomingBankAlert(bank, "الراجحي", "شراء بمبلغ 22.00 ر.س لدى STARBUCKS عبر مدى", postedAtMillis = t0)
+        assertTrue(result is AlertIngestResult.Recorded)
+        val saved = expenses().single()
+        assertEquals(22.0, saved.amount, 0.001)
+        assertEquals("Starbucks", saved.merchant)
+        assertEquals(ExpenseCategory.DINING_COFFEE.name, saved.category)
+        assertEquals("الراجحي", saved.notificationTitle)
+        assertEquals(bank, saved.sourcePackage)
+        assertEquals("شراء بمبلغ 22.00 ر.س لدى STARBUCKS عبر مدى", saved.rawMessage)
+        assertEquals(t0, saved.timestampMillis)
+    }
+
+    @Test
+    fun `re-posted identical notification is recorded once`() = runBlocking {
+        val body = "شراء بمبلغ 64.50 ر.س من بنده عبر بطاقة *4821 الرصيد 900 ر.س"
+        repo.recordIncomingBankAlert(bank, "الراجحي", body, postedAtMillis = t0)
+        val second = repo.recordIncomingBankAlert(bank, "الراجحي", body, postedAtMillis = t0 + 3 * 60 * 60 * 1000L)
+        assertEquals(AlertIngestResult.Duplicate, second)
+        assertEquals(1, expenses().size)
+    }
+
+    @Test
+    fun `same purchase reported by bank app and SMS app is recorded once`() = runBlocking {
+        repo.recordIncomingBankAlert(bank, "الراجحي", "شراء بمبلغ 89.00 ر.س لدى HUNGERSTATION*ORDER 7781", postedAtMillis = t0)
+        val sms1 = repo.recordIncomingBankAlert(sms, "AlRajhiBank", "Purchase SAR 89.00 at HUNGERSTATION RIYADH SA", postedAtMillis = t0 + 90_000)
+        assertEquals(AlertIngestResult.Duplicate, sms1)
+        assertEquals(1, expenses().size)
+    }
+
+    @Test
+    fun `same amount at the same merchant later on is a new purchase`() = runBlocking {
+        repo.recordIncomingBankAlert(bank, "الراجحي", "شراء بمبلغ 18 ر.س لدى Starbucks الساعة 09:10", postedAtMillis = t0)
+        repo.recordIncomingBankAlert(bank, "الراجحي", "شراء بمبلغ 18 ر.س لدى Starbucks الساعة 15:40", postedAtMillis = t0 + 6 * 60 * 60 * 1000L)
+        assertEquals(2, expenses().size)
+    }
+
+    @Test
+    fun `declined alerts never become expenses`() = runBlocking {
+        val r1 = repo.recordIncomingBankAlert(bank, "الراجحي", "عملية شراء مرفوضة بمبلغ 120 ر.س لدى نون", postedAtMillis = t0)
+        val r2 = repo.recordIncomingBankAlert(bank, "Transaction declined", "Purchase SAR 55.00 at JARIR", postedAtMillis = t0)
+        val r3 = repo.recordIncomingBankAlert(bank, "الراجحي", "شراء بمبلغ 40 ر.س لدى كودو", extraText = "عملية غير ناجحة", postedAtMillis = t0)
+        listOf(r1, r2, r3).forEach { assertEquals(AlertIngestResult.Ignored(IgnoreReason.DECLINED), it) }
+        assertTrue(expenses().isEmpty())
+    }
+
+    @Test
+    fun `manual re-categorization is remembered for the merchant`() = runBlocking {
+        repo.recordIncomingBankAlert(bank, "الراجحي", "شراء بمبلغ 40 ر.س لدى ABU FAHAD KITCHEN", postedAtMillis = t0)
+        val first = expenses().single()
+        assertEquals(ExpenseCategory.OTHER.name, first.category)
+
+        repo.updateExpenseCategory(first, ExpenseCategory.DINING_COFFEE)
+        repo.recordIncomingBankAlert(bank, "الراجحي", "شراء بمبلغ 55 ر.س لدى ABU FAHAD KITCHEN 3", postedAtMillis = t0 + 86_400_000L)
+        val all = expenses()
+        assertEquals(2, all.size)
+        assertTrue(all.all { it.category == ExpenseCategory.DINING_COFFEE.name })
+    }
+
+    @Test
+    fun `pending alerts are deduplicated too`() = runBlocking {
+        repo.updateSettings { it.copy(autoSaveParsedNotifications = false) }
+        val body = "شراء بمبلغ 12 ر.س لدى Kudu"
+        assertTrue(repo.recordIncomingBankAlert(bank, "الراجحي", body, postedAtMillis = t0) is AlertIngestResult.Queued)
+        assertEquals(AlertIngestResult.Duplicate, repo.recordIncomingBankAlert(bank, "الراجحي", body, postedAtMillis = t0 + 1000))
+        val alert = db.mizanDao().getPendingAlertsOnce().single()
+        repo.acceptPendingAlert(alert, ExpenseCategory.GROCERIES)
+        val saved = expenses().single()
+        assertEquals("الراجحي", saved.notificationTitle)
+        assertEquals(body, saved.rawMessage)
+        // The choice made while accepting is remembered for this merchant.
+        assertEquals(ExpenseCategory.GROCERIES, repo.learnedRules()["kudu"])
+    }
+
+    @Test
+    fun `clean-up removes declined and duplicate entries saved by older versions`() = runBlocking {
+        val dao = db.mizanDao()
+        fun notif(id: Long, raw: String, at: Long) = ExpenseEntity(
+            id = id, amount = 50.0, category = "OTHER", merchant = "Panda", cycleKey = "2026-11-25",
+            timestampMillis = at, source = "NOTIFICATION", rawMessage = raw
+        )
+        dao.insertExpense(notif(1, "شراء بمبلغ 50 ر.س لدى بنده", t0))
+        dao.insertExpense(notif(2, "شراء بمبلغ 50 ر.س لدى بنده", t0 + 30_000))
+        dao.insertExpense(notif(3, "عملية مرفوضة: شراء بمبلغ 50 ر.س لدى بنده", t0 + 10 * 60_000))
+        dao.insertExpense(notif(4, "شراء بمبلغ 50 ر.س لدى بنده", t0 + 2 * 60 * 60_000))
+        val removed = repo.cleanUpNotificationEntries()
+        assertEquals(2, removed)
+        assertEquals(listOf(1L, 4L), dao.getAllExpensesOnce().map { it.id }.sorted())
+    }
+
+    @Test
+    fun `backup round-trip keeps learned merchant rules`() = runBlocking {
+        repo.learnMerchantCategory("Abu Fahad Kitchen", ExpenseCategory.DINING_COFFEE)
+        val json = repo.exportBackupJson()
+        db.mizanDao().clearMerchantRules()
+        assertTrue(repo.importBackupJson(json).isSuccess)
+        assertEquals(ExpenseCategory.DINING_COFFEE, repo.learnedRules()["abu fahad kitchen"])
+    }
+}

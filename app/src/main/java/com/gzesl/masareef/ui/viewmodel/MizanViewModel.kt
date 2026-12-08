@@ -13,6 +13,7 @@ import com.gzesl.masareef.data.model.FixedObligationEntity
 import com.gzesl.masareef.data.model.ObligationCycleStatusEntity
 import com.gzesl.masareef.data.model.PendingAlertEntity
 import com.gzesl.masareef.data.repository.MizanRepository
+import com.gzesl.masareef.domain.BankMessageParser
 import com.gzesl.masareef.domain.BudgetSummary
 import com.gzesl.masareef.domain.DebtProjection
 import com.gzesl.masareef.domain.PaydayCycleEngine
@@ -214,6 +215,18 @@ class MizanViewModel(
                 rawMessage = rawMessage
             )
             statusMessageFlow.value = "تم تسجيل المصروف (${PaydayCycleEngine.formatSar(amount)})"
+        }
+    }
+
+    fun updateExpenseCategory(expense: ExpenseEntity, category: ExpenseCategory) {
+        if (ExpenseCategory.fromNameOrLabel(expense.category) == category) return
+        viewModelScope.launch {
+            repository.updateExpenseCategory(expense, category, rememberForMerchant = true)
+            statusMessageFlow.value = if (BankMessageParser.isGenericMerchant(expense.merchant)) {
+                "تم تغيير التصنيف إلى ${category.arabicLabel}"
+            } else {
+                "تم تغيير التصنيف إلى ${category.arabicLabel}، وستُصنَّف عمليات ${expense.merchant} القادمة تلقائياً"
+            }
         }
     }
 

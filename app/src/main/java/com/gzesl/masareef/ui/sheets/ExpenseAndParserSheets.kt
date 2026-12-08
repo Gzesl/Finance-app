@@ -49,7 +49,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.gzesl.masareef.data.model.ExpenseCategory
+import com.gzesl.masareef.domain.BankAlertAnalysis
 import com.gzesl.masareef.domain.BankMessageParser
+import com.gzesl.masareef.domain.IgnoreReason
 import com.gzesl.masareef.domain.PaydayCycleEngine
 import com.gzesl.masareef.ui.theme.EmeraldContainer
 import com.gzesl.masareef.ui.theme.EmeraldPrimary
@@ -221,7 +223,8 @@ fun BankSmsParserSheet(
     val clipboardManager = LocalClipboardManager.current
 
     var rawText by remember { mutableStateOf("") }
-    val parsed = remember(rawText) { BankMessageParser.parse(rawText) }
+    val analysis = remember(rawText) { BankMessageParser.analyze(rawText) }
+    val parsed = (analysis as? BankAlertAnalysis.Parsed)?.alert
     var selectedCategory by remember(parsed) {
         mutableStateOf(parsed?.suggestedCategory ?: ExpenseCategory.OTHER)
     }
@@ -397,7 +400,8 @@ fun BankSmsParserSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "لم يتم العثور على مبلغ مالي صالح في النص (أو الرسالة تحتوي على رمز تحقق OTP).",
+                        text = (analysis as? BankAlertAnalysis.Ignored)?.reason?.arabicLabel
+                            ?: IgnoreReason.NO_AMOUNT.arabicLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary,
                         modifier = Modifier.padding(12.dp)

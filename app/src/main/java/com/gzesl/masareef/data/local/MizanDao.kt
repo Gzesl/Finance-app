@@ -13,6 +13,7 @@ import com.gzesl.masareef.data.model.DebtEntity
 import com.gzesl.masareef.data.model.DebtPaymentEntity
 import com.gzesl.masareef.data.model.ExpenseEntity
 import com.gzesl.masareef.data.model.FixedObligationEntity
+import com.gzesl.masareef.data.model.MerchantCategoryRuleEntity
 import com.gzesl.masareef.data.model.ObligationCycleStatusEntity
 import com.gzesl.masareef.data.model.PendingAlertEntity
 import kotlinx.coroutines.flow.Flow
@@ -141,6 +142,24 @@ interface MizanDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertExpenses(expenses: List<ExpenseEntity>)
 
+    @Update
+    suspend fun updateExpense(expense: ExpenseEntity)
+
+    @Query("SELECT * FROM expenses WHERE id = :id")
+    suspend fun getExpenseById(id: Long): ExpenseEntity?
+
+    @Query("SELECT COUNT(*) FROM expenses WHERE notificationKey = :key AND timestampMillis >= :sinceMillis")
+    suspend fun countExpensesWithKeySince(key: String, sinceMillis: Long): Int
+
+    @Query("SELECT * FROM expenses WHERE source = 'NOTIFICATION' AND timestampMillis >= :sinceMillis")
+    suspend fun getNotificationExpensesSince(sinceMillis: Long): List<ExpenseEntity>
+
+    @Query("SELECT * FROM expenses WHERE source = 'NOTIFICATION'")
+    suspend fun getAllNotificationExpensesOnce(): List<ExpenseEntity>
+
+    @Query(DUPLICATE_NOTIFICATION_EXPENSES_DELETE_SQL)
+    suspend fun deleteDuplicateNotificationExpenses(): Int
+
     @Delete
     suspend fun deleteExpense(expense: ExpenseEntity)
 
@@ -156,6 +175,34 @@ interface MizanDao {
 
     @Query("UPDATE pending_alerts SET status = :status WHERE id = :id")
     suspend fun updatePendingAlertStatus(id: Long, status: String)
+
+    @Query("SELECT COUNT(*) FROM pending_alerts WHERE notificationKey = :key AND receivedAtMillis >= :sinceMillis")
+    suspend fun countAlertsWithKeySince(key: String, sinceMillis: Long): Int
+
+    @Query("SELECT * FROM pending_alerts WHERE receivedAtMillis >= :sinceMillis")
+    suspend fun getAlertsSince(sinceMillis: Long): List<PendingAlertEntity>
+
+    @Query("SELECT * FROM pending_alerts WHERE status = 'PENDING'")
+    suspend fun getPendingAlertsOnce(): List<PendingAlertEntity>
+
+    @Query(DUPLICATE_PENDING_ALERTS_DISMISS_SQL)
+    suspend fun dismissDuplicatePendingAlerts(): Int
+
+    // Learned merchant -> category rules
+    @Query("SELECT * FROM merchant_category_rules")
+    fun observeMerchantRules(): Flow<List<MerchantCategoryRuleEntity>>
+
+    @Query("SELECT * FROM merchant_category_rules")
+    suspend fun getAllMerchantRulesOnce(): List<MerchantCategoryRuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMerchantRule(rule: MerchantCategoryRuleEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMerchantRules(rules: List<MerchantCategoryRuleEntity>)
+
+    @Query("DELETE FROM merchant_category_rules")
+    suspend fun clearMerchantRules()
 
     // Clear all for JSON restore
     @Query("DELETE FROM pending_alerts")
@@ -209,7 +256,8 @@ interface MizanDao {
         statuses: List<ObligationCycleStatusEntity>,
         debts: List<DebtEntity>,
         debtPayments: List<DebtPaymentEntity>,
-        expenses: List<ExpenseEntity>
+        expenses: List<ExpenseEntity>,
+        merchantRules: List<MerchantCategoryRuleEntity>
     ) {
         clearPendingAlerts()
         clearExpenses()
@@ -218,6 +266,7 @@ interface MizanDao {
         clearObligationStatuses()
         clearObligations()
         clearCycleSalaryOverrides()
+        clearMerchantRules()
 
         upsertSettings(settings.copy(id = 1))
         overrides.forEach { upsertCycleSalaryOverride(it) }
@@ -226,5 +275,37 @@ interface MizanDao {
         if (debts.isNotEmpty()) insertDebts(debts)
         if (debtPayments.isNotEmpty()) insertDebtPayments(debtPayments)
         if (expenses.isNotEmpty()) insertExpenses(expenses)
+        if (merchantRules.isNotEmpty()) insertMerchantRules(merchantRules)
     }
 }
+
+/**
+ * Removes notification-sourced expenses that repeat an earlier one: same amount and the same
+ * message text (or same merchant) within five minutes. The oldest entry is kept.
+ */
+const val DUPLICATE_NOTIFICATION_EXPENSES_DELETE_SQL = """
+DELETE FROM expenses
+WHERE source = 'NOTIFICATION' AND EXISTS (
+    SELECT 1 FROM expenses AS earlier
+    WHERE earlier.source = 'NOTIFICATION'
+      AND earlier.id < expenses.id
+      AND ABS(earlier.amount - expenses.amount) < 0.01
+      AND ABS(earlier.timestampMillis - expenses.timestampMillis) <= 300000
+      AND (
+        (earlier.rawMessage IS NOT NULL AND earlier.rawMessage = expenses.rawMessage)
+        OR (earlier.merchant <> '' AND earlier.merchant = expenses.merchant)
+      )
+)
+"""
+
+/** Dismisses pending alerts that repeat an earlier alert with the same text and amount. */
+const val DUPLICATE_PENDING_ALERTS_DISMISS_SQL = """
+UPDATE pending_alerts SET status = 'DUPLICATE'
+WHERE status = 'PENDING' AND EXISTS (
+    SELECT 1 FROM pending_alerts AS earlier
+    WHERE earlier.id < pending_alerts.id
+      AND ABS(earlier.parsedAmount - pending_alerts.parsedAmount) < 0.01
+      AND earlier.rawText = pending_alerts.rawText
+      AND ABS(earlier.receivedAtMillis - pending_alerts.receivedAtMillis) <= 43200000
+)
+"""

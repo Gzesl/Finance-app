@@ -8,8 +8,12 @@ import com.gzesl.masareef.data.model.DebtPaymentEntity
 import com.gzesl.masareef.data.model.ExpenseCategory
 import com.gzesl.masareef.data.model.ExpenseEntity
 import com.gzesl.masareef.data.model.FixedObligationEntity
+import com.gzesl.masareef.data.model.MerchantCategoryRuleEntity
 import com.gzesl.masareef.data.model.ObligationCycleStatusEntity
 import com.gzesl.masareef.data.model.PendingAlertEntity
+import com.gzesl.masareef.domain.BankAlertAnalysis
+import com.gzesl.masareef.domain.BankMessageParser
+import com.gzesl.masareef.domain.IgnoreReason
 import com.gzesl.masareef.domain.PaydayCycleEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -29,12 +33,35 @@ data class BackupSnapshot(
     val obligationCycleStatuses: List<ObligationCycleStatusEntity> = emptyList(),
     val debts: List<DebtEntity> = emptyList(),
     val debtPayments: List<DebtPaymentEntity> = emptyList(),
-    val expenses: List<ExpenseEntity> = emptyList()
+    val expenses: List<ExpenseEntity> = emptyList(),
+    val merchantRules: List<MerchantCategoryRuleEntity> = emptyList()
 )
+
+/** What happened to an incoming bank notification. */
+sealed interface AlertIngestResult {
+    data class Recorded(val expenseId: Long) : AlertIngestResult
+    data class Queued(val alertId: Long) : AlertIngestResult
+    data object Duplicate : AlertIngestResult
+    data object NotAnExpense : AlertIngestResult
+    data class Ignored(val reason: IgnoreReason) : AlertIngestResult
+}
 
 class MizanRepository(
     private val dao: MizanDao
 ) {
+    companion object {
+        /** Serializes notification ingestion across every repository instance in the process. */
+        private val ingestMutex = Mutex()
+
+        /** Identical notification text from the same app within this window is a re-post. */
+        const val EXACT_DUPLICATE_WINDOW_MILLIS = 12 * 60 * 60 * 1000L
+
+        /** Same amount and merchant within this window (e.g. bank app + SMS) is one transaction. */
+        const val NEAR_DUPLICATE_WINDOW_MILLIS = 5 * 60 * 1000L
+
+        const val SOURCE_NOTIFICATION = "NOTIFICATION"
+    }
+
     private val seedMutex = Mutex()
     private val json = Json {
         prettyPrint = true
@@ -197,11 +224,14 @@ class MizanRepository(
         note: String,
         timestampMillis: Long = System.currentTimeMillis(),
         source: String = "MANUAL",
-        rawMessage: String? = null
-    ) {
+        rawMessage: String? = null,
+        notificationTitle: String? = null,
+        sourcePackage: String? = null,
+        notificationKey: String? = null
+    ): Long {
         val settings = getSettingsOnce()
         val cycleKey = PaydayCycleEngine.cycleForTimestamp(timestampMillis, settings.paydayDay).cycleKey
-        dao.insertExpense(
+        return dao.insertExpense(
             ExpenseEntity(
                 amount = amount,
                 category = category.name,
@@ -210,45 +240,161 @@ class MizanRepository(
                 cycleKey = cycleKey,
                 timestampMillis = timestampMillis,
                 source = source,
-                rawMessage = rawMessage
+                rawMessage = rawMessage,
+                notificationTitle = notificationTitle,
+                sourcePackage = sourcePackage,
+                notificationKey = notificationKey
             )
         )
     }
+
+    /**
+     * Changes an expense's category. When [rememberForMerchant] is set and the expense has a real
+     * merchant, future bank alerts from that merchant are classified the same way.
+     */
+    suspend fun updateExpenseCategory(
+        expense: ExpenseEntity,
+        category: ExpenseCategory,
+        rememberForMerchant: Boolean = true
+    ) {
+        dao.updateExpense(expense.copy(category = category.name))
+        if (rememberForMerchant) learnMerchantCategory(expense.merchant, category)
+    }
+
+    suspend fun learnMerchantCategory(merchant: String, category: ExpenseCategory) {
+        if (BankMessageParser.isGenericMerchant(merchant)) return
+        val key = BankMessageParser.merchantKey(merchant)
+        if (key.isBlank()) return
+        dao.upsertMerchantRule(
+            MerchantCategoryRuleEntity(
+                merchantKey = key,
+                category = category.name,
+                displayName = merchant.trim()
+            )
+        )
+    }
+
+    suspend fun learnedRules(): Map<String, ExpenseCategory> =
+        dao.getAllMerchantRulesOnce().associate { it.merchantKey to ExpenseCategory.fromNameOrLabel(it.category) }
 
     suspend fun deleteExpense(expenseId: Long) {
         dao.deleteExpenseById(expenseId)
     }
 
+    /**
+     * Records a bank notification as an expense (or a pending alert awaiting approval).
+     * Declined/failed/reversed alerts, OTPs, deposits and duplicates are skipped.
+     */
     suspend fun recordIncomingBankAlert(
         packageName: String,
         title: String,
-        rawText: String,
-        parsedAmount: Double,
-        parsedMerchant: String,
-        suggestedCategory: ExpenseCategory
-    ) {
-        val settings = getSettingsOnce()
-        if (settings.autoSaveParsedNotifications) {
-            addExpense(
-                amount = parsedAmount,
-                category = suggestedCategory,
-                merchant = parsedMerchant,
-                note = "تسجيل تلقائي من إشعار البنك",
-                source = "NOTIFICATION",
-                rawMessage = rawText
-            )
-        } else {
-            dao.insertPendingAlert(
-                PendingAlertEntity(
-                    packageName = packageName,
-                    title = title,
-                    rawText = rawText,
-                    parsedAmount = parsedAmount,
-                    parsedMerchant = parsedMerchant,
-                    suggestedCategory = suggestedCategory.name
-                )
-            )
+        body: String,
+        extraText: String = "",
+        postedAtMillis: Long = System.currentTimeMillis()
+    ): AlertIngestResult {
+        // Declined / failed wording can sit in the title or sub-text, not only in the body.
+        if (BankMessageParser.isDeclinedOrFailed("$title\n$body\n$extraText")) {
+            return AlertIngestResult.Ignored(IgnoreReason.DECLINED)
         }
+        val messageText = listOf(title, body).filter { it.isNotBlank() }.joinToString("\n")
+        val parsed = when (val analysis = BankMessageParser.analyze(messageText, learnedRules())) {
+            is BankAlertAnalysis.Ignored -> return AlertIngestResult.Ignored(analysis.reason)
+            is BankAlertAnalysis.Parsed -> analysis.alert
+        }
+        if (!parsed.isExpenseTransaction) return AlertIngestResult.NotAnExpense
+
+        val key = BankMessageParser.notificationSignature(packageName, messageText)
+        return ingestMutex.withLock {
+            if (isDuplicateAlert(key, parsed.amount, parsed.merchant, body, postedAtMillis)) {
+                return@withLock AlertIngestResult.Duplicate
+            }
+            val settings = getSettingsOnce()
+            if (settings.autoSaveParsedNotifications) {
+                AlertIngestResult.Recorded(
+                    addExpense(
+                        amount = parsed.amount,
+                        category = parsed.suggestedCategory,
+                        merchant = parsed.merchant,
+                        note = "",
+                        timestampMillis = postedAtMillis,
+                        source = SOURCE_NOTIFICATION,
+                        rawMessage = body.trim(),
+                        notificationTitle = title.trim().ifBlank { null },
+                        sourcePackage = packageName,
+                        notificationKey = key
+                    )
+                )
+            } else {
+                AlertIngestResult.Queued(
+                    dao.insertPendingAlert(
+                        PendingAlertEntity(
+                            packageName = packageName,
+                            title = title.trim(),
+                            rawText = body.trim(),
+                            parsedAmount = parsed.amount,
+                            parsedMerchant = parsed.merchant,
+                            suggestedCategory = parsed.suggestedCategory.name,
+                            receivedAtMillis = postedAtMillis,
+                            notificationKey = key
+                        )
+                    )
+                )
+            }
+        }
+    }
+
+    private suspend fun isDuplicateAlert(
+        key: String,
+        amount: Double,
+        merchant: String,
+        body: String,
+        postedAtMillis: Long
+    ): Boolean {
+        val exactSince = postedAtMillis - EXACT_DUPLICATE_WINDOW_MILLIS
+        if (dao.countExpensesWithKeySince(key, exactSince) > 0) return true
+        if (dao.countAlertsWithKeySince(key, exactSince) > 0) return true
+
+        val nearSince = postedAtMillis - NEAR_DUPLICATE_WINDOW_MILLIS
+        val merchantKey = BankMessageParser.merchantKey(merchant)
+        val normalizedBody = BankMessageParser.normalizeForMatch(body).trim()
+        fun sameTransaction(otherAmount: Double, otherMerchant: String, otherBody: String?, otherAt: Long): Boolean {
+            if (kotlin.math.abs(otherAmount - amount) >= 0.01) return false
+            if (kotlin.math.abs(otherAt - postedAtMillis) > NEAR_DUPLICATE_WINDOW_MILLIS) return false
+            if (otherBody != null && BankMessageParser.normalizeForMatch(otherBody).trim() == normalizedBody) return true
+            val otherKey = BankMessageParser.merchantKey(otherMerchant)
+            // A generic merchant on either side means we can't tell two alerts apart: treat as one.
+            return merchantKey.isBlank() || otherKey.isBlank() || otherKey == merchantKey
+        }
+        if (dao.getNotificationExpensesSince(nearSince).any {
+                sameTransaction(it.amount, it.merchant, it.rawMessage, it.timestampMillis)
+            }
+        ) return true
+        return dao.getAlertsSince(nearSince).any {
+            sameTransaction(it.parsedAmount, it.parsedMerchant, it.rawText, it.receivedAtMillis)
+        }
+    }
+
+    /**
+     * Cleans entries saved by earlier versions: removes duplicate notification expenses and
+     * notification expenses whose original message reports a declined/failed/reversed transaction.
+     * Returns the number of expenses removed.
+     */
+    suspend fun cleanUpNotificationEntries(): Int {
+        var removed = dao.deleteDuplicateNotificationExpenses()
+        dao.getAllNotificationExpensesOnce().forEach { expense ->
+            val text = listOfNotNull(expense.notificationTitle, expense.rawMessage).joinToString("\n")
+            if (text.isNotBlank() && BankMessageParser.isDeclinedOrFailed(text)) {
+                dao.deleteExpenseById(expense.id)
+                removed++
+            }
+        }
+        dao.dismissDuplicatePendingAlerts()
+        dao.getPendingAlertsOnce().forEach { alert ->
+            if (BankMessageParser.isDeclinedOrFailed("${alert.title}\n${alert.rawText}")) {
+                dao.updatePendingAlertStatus(alert.id, "DECLINED")
+            }
+        }
+        return removed
     }
 
     suspend fun acceptPendingAlert(alert: PendingAlertEntity, categoryOverride: ExpenseCategory? = null) {
@@ -257,11 +403,15 @@ class MizanRepository(
             amount = alert.parsedAmount,
             category = category,
             merchant = alert.parsedMerchant,
-            note = "من إشعار: ${alert.title}",
+            note = "",
             timestampMillis = alert.receivedAtMillis,
-            source = "NOTIFICATION",
-            rawMessage = alert.rawText
+            source = SOURCE_NOTIFICATION,
+            rawMessage = alert.rawText,
+            notificationTitle = alert.title.ifBlank { null },
+            sourcePackage = alert.packageName,
+            notificationKey = alert.notificationKey
         )
+        if (categoryOverride != null) learnMerchantCategory(alert.parsedMerchant, categoryOverride)
         dao.updatePendingAlertStatus(alert.id, "ACCEPTED")
     }
 
@@ -278,7 +428,8 @@ class MizanRepository(
             obligationCycleStatuses = dao.getAllObligationStatusesOnce(),
             debts = dao.getAllDebtsOnce(),
             debtPayments = dao.getAllDebtPaymentsOnce(),
-            expenses = dao.getAllExpensesOnce()
+            expenses = dao.getAllExpensesOnce(),
+            merchantRules = dao.getAllMerchantRulesOnce()
         )
         return json.encodeToString(snapshot)
     }
@@ -293,7 +444,8 @@ class MizanRepository(
                 statuses = snapshot.obligationCycleStatuses,
                 debts = snapshot.debts,
                 debtPayments = snapshot.debtPayments,
-                expenses = snapshot.expenses
+                expenses = snapshot.expenses,
+                merchantRules = snapshot.merchantRules
             )
             snapshot
         }

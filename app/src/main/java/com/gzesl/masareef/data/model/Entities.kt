@@ -99,7 +99,7 @@ data class DebtPaymentEntity(
 @Serializable
 @Entity(
     tableName = "expenses",
-    indices = [Index("cycleKey"), Index("timestampMillis")]
+    indices = [Index("cycleKey"), Index("timestampMillis"), Index("notificationKey")]
 )
 data class ExpenseEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -110,11 +110,18 @@ data class ExpenseEntity(
     val cycleKey: String,
     val timestampMillis: Long = System.currentTimeMillis(),
     val source: String = "MANUAL",
-    val rawMessage: String? = null
+    /** Full body of the original bank notification or pasted message. */
+    val rawMessage: String? = null,
+    /** Title of the original notification (usually the bank or sender name). */
+    val notificationTitle: String? = null,
+    /** Package name of the app that posted the notification. */
+    val sourcePackage: String? = null,
+    /** Content signature used to detect re-posted notifications. */
+    val notificationKey: String? = null
 )
 
 @Serializable
-@Entity(tableName = "pending_alerts")
+@Entity(tableName = "pending_alerts", indices = [Index("notificationKey")])
 data class PendingAlertEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val packageName: String,
@@ -124,5 +131,16 @@ data class PendingAlertEntity(
     val parsedMerchant: String,
     val suggestedCategory: String,
     val receivedAtMillis: Long = System.currentTimeMillis(),
-    val status: String = "PENDING"
+    val status: String = "PENDING",
+    val notificationKey: String? = null
+)
+
+/** Category the user chose for a merchant; applied to that merchant's future bank alerts. */
+@Serializable
+@Entity(tableName = "merchant_category_rules")
+data class MerchantCategoryRuleEntity(
+    @PrimaryKey val merchantKey: String,
+    val category: String,
+    val displayName: String,
+    val updatedAtMillis: Long = System.currentTimeMillis()
 )

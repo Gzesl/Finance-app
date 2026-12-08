@@ -39,8 +39,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -477,14 +481,18 @@ fun BentoMetricTile(
 fun ExpenseRowCard(
     expense: ExpenseEntity,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit = {}
 ) {
     val category = ExpenseCategory.fromNameOrLabel(expense.category)
     val timeFormatter = SimpleDateFormat("hh:mm a", Locale("ar"))
     val timeText = timeFormatter.format(Date(expense.timestampMillis))
 
     Card(
-        modifier = modifier.fillMaxWidth(),
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("expense_row_${expense.id}"),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
         border = BorderStroke(1.dp, ObsidianOutline.copy(alpha = 0.5f))
@@ -545,7 +553,7 @@ fun ExpenseRowCard(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = if (expense.source == "NOTIFICATION") "إشعار" else "رسالة",
+                                text = if (expense.source == "NOTIFICATION") "إشعار ›" else "رسالة ›",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SkyTertiary,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -599,6 +607,7 @@ fun PendingBankAlertBanner(
     modifier: Modifier = Modifier
 ) {
     val category = ExpenseCategory.fromNameOrLabel(alert.suggestedCategory)
+    var showMessage by remember(alert.id) { mutableStateOf(false) }
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -631,6 +640,29 @@ fun PendingBankAlertBanner(
                 color = TextPrimary,
                 fontWeight = FontWeight.SemiBold
             )
+            TextButton(
+                onClick = { showMessage = !showMessage },
+                modifier = Modifier.testTag("toggle_alert_message_${alert.id}")
+            ) {
+                Text(if (showMessage) "إخفاء الرسالة" else "عرض محتوى الرسالة", color = SkyTertiary)
+            }
+            if (showMessage) {
+                Surface(
+                    color = ObsidianSurface,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = listOf(alert.title, alert.rawText)
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                            .joinToString("\n"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)

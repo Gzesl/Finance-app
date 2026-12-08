@@ -205,6 +205,7 @@ fun MizanApp(
                                 onNavigateObligations = { navigateToTab(MizanRoute.ObligationsRoute) },
                                 onNavigateDebts = { navigateToTab(MizanRoute.DebtsRoute) },
                                 onDeleteExpense = viewModel::deleteExpense,
+                                onChangeExpenseCategory = viewModel::updateExpenseCategory,
                                 onAcceptPendingAlert = { viewModel.acceptPendingAlert(it) },
                                 onDismissPendingAlert = viewModel::dismissPendingAlert
                             )

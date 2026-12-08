@@ -23,31 +23,48 @@ class BankNotificationListenerService : NotificationListenerService() {
         val notification = sbn?.notification ?: return
         val pkg = sbn.packageName ?: return
         if (pkg == applicationContext.packageName) return
+        // A group summary repeats its children's content; ongoing notifications are not alerts.
+        if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (sbn.isOngoing) return
 
         val extras = notification.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
-        val text = bigText ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        val combined = "$title\n$text".trim()
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
+        val subText = listOfNotNull(
+            extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+            extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString()
+        ).joinToString("\n")
+        val postedAt = sbn.postTime.takeIf { it > 0 } ?: System.currentTimeMillis()
 
-        if (combined.isBlank()) return
-        if (!BankMessageParser.isLikelyBankNotification(pkg, title, text)) return
+        // SMS apps group several messages into one inbox-style notification: handle each line.
+        val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.map { it.toString().trim() }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        val bodies = if (lines.size > 1) {
+            lines
+        } else {
+            val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+            val text = bigText ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+            listOfNotNull(text?.trim()?.takeIf { it.isNotBlank() } ?: lines.firstOrNull())
+        }
 
-        val parsed = BankMessageParser.parse(combined) ?: return
-        if (!parsed.isExpenseTransaction) return
+        val candidates = bodies.filter { BankMessageParser.isLikelyBankNotification(pkg, title, it) }
+        if (candidates.isEmpty()) return
 
         serviceScope.launch {
-            val dao = MizanDatabase.getInstance(applicationContext).mizanDao()
-            val repo = MizanRepository(dao)
+            val repo = MizanRepository(MizanDatabase.getInstance(applicationContext).mizanDao())
             repo.ensureSeeded()
-            repo.recordIncomingBankAlert(
-                packageName = pkg,
-                title = title.ifBlank { "إشعار بنكي" },
-                rawText = combined,
-                parsedAmount = parsed.amount,
-                parsedMerchant = parsed.merchant,
-                suggestedCategory = parsed.suggestedCategory
-            )
+            candidates.forEach { body ->
+                runCatching {
+                    repo.recordIncomingBankAlert(
+                        packageName = pkg,
+                        title = title,
+                        body = body,
+                        extraText = subText,
+                        postedAtMillis = postedAt
+                    )
+                }
+            }
         }
     }
 

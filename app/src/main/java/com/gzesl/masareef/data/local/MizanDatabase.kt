@@ -4,12 +4,15 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.gzesl.masareef.data.model.BudgetSettingsEntity
 import com.gzesl.masareef.data.model.CycleSalaryOverrideEntity
 import com.gzesl.masareef.data.model.DebtEntity
 import com.gzesl.masareef.data.model.DebtPaymentEntity
 import com.gzesl.masareef.data.model.ExpenseEntity
 import com.gzesl.masareef.data.model.FixedObligationEntity
+import com.gzesl.masareef.data.model.MerchantCategoryRuleEntity
 import com.gzesl.masareef.data.model.ObligationCycleStatusEntity
 import com.gzesl.masareef.data.model.PendingAlertEntity
 
@@ -22,9 +25,10 @@ import com.gzesl.masareef.data.model.PendingAlertEntity
         DebtEntity::class,
         DebtPaymentEntity::class,
         ExpenseEntity::class,
-        PendingAlertEntity::class
+        PendingAlertEntity::class,
+        MerchantCategoryRuleEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class MizanDatabase : RoomDatabase() {
@@ -34,20 +38,44 @@ abstract class MizanDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: MizanDatabase? = null
 
+        // Keep this file name: renaming it would orphan existing user data.
+        const val DATABASE_NAME = "mizan25_database"
+
         fun getInstance(context: Context): MizanDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    MizanDatabase::class.java,
-                    // Keep this file name: renaming it would orphan existing user data.
-                    "mizan25_database"
-                )
-                    // Schema upgrades must ship an explicit Migration so financial data is
-                    // never wiped. Only a downgrade (installing an older build) resets the DB.
-                    .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
-                    .build()
-                    .also { INSTANCE = it }
+                INSTANCE ?: build(context, DATABASE_NAME).also { INSTANCE = it }
             }
         }
+
+        fun build(context: Context, name: String): MizanDatabase =
+            Room.databaseBuilder(context.applicationContext, MizanDatabase::class.java, name)
+                .addMigrations(*ALL_MIGRATIONS)
+                // Schema upgrades must ship an explicit Migration so financial data is
+                // never wiped. Only a downgrade (installing an older build) resets the DB.
+                .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
+                .build()
+
+        /** v2: original notification details on expenses, alert signatures, learned merchant rules. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `expenses` ADD COLUMN `notificationTitle` TEXT")
+                db.execSQL("ALTER TABLE `expenses` ADD COLUMN `sourcePackage` TEXT")
+                db.execSQL("ALTER TABLE `expenses` ADD COLUMN `notificationKey` TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_expenses_notificationKey` ON `expenses` (`notificationKey`)")
+                db.execSQL("ALTER TABLE `pending_alerts` ADD COLUMN `notificationKey` TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_pending_alerts_notificationKey` ON `pending_alerts` (`notificationKey`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `merchant_category_rules` (" +
+                        "`merchantKey` TEXT NOT NULL, `category` TEXT NOT NULL, " +
+                        "`displayName` TEXT NOT NULL, `updatedAtMillis` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`merchantKey`))"
+                )
+                // Clean up duplicates recorded by earlier versions.
+                db.execSQL(DUPLICATE_NOTIFICATION_EXPENSES_DELETE_SQL)
+                db.execSQL(DUPLICATE_PENDING_ALERTS_DISMISS_SQL)
+            }
+        }
+
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
     }
 }

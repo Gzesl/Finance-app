@@ -28,6 +28,7 @@ class MizanApplication : Application(), Configuration.Provider {
         NotificationHelper.ensureChannels(this)
         appScope.launch {
             repository.ensureSeeded()
+            runCatching { repository.cleanUpNotificationEntries() }
         }
         runCatching {
             WorkScheduler.scheduleAll(this)

@@ -53,6 +53,7 @@ import com.gzesl.masareef.ui.components.BentoMetricTile
 import com.gzesl.masareef.ui.components.CockpitHeroCard
 import com.gzesl.masareef.ui.components.ExpenseRowCard
 import com.gzesl.masareef.ui.components.PendingBankAlertBanner
+import com.gzesl.masareef.ui.sheets.ExpenseDetailSheet
 import com.gzesl.masareef.ui.theme.AmberSecondary
 import com.gzesl.masareef.ui.theme.EmeraldBright
 import com.gzesl.masareef.ui.theme.EmeraldPrimary
@@ -80,11 +81,13 @@ fun HomeScreen(
     onNavigateObligations: () -> Unit,
     onNavigateDebts: () -> Unit,
     onDeleteExpense: (Long) -> Unit,
+    onChangeExpenseCategory: (ExpenseEntity, ExpenseCategory) -> Unit,
     onAcceptPendingAlert: (PendingAlertEntity) -> Unit,
     onDismissPendingAlert: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedCategoryFilter by remember { mutableStateOf<ExpenseCategory?>(null) }
+    var openedExpenseId by remember { mutableStateOf<Long?>(null) }
 
     val filteredExpenses = remember(uiState.expensesInCycle, selectedCategoryFilter) {
         if (selectedCategoryFilter == null) {
@@ -405,11 +408,26 @@ fun HomeScreen(
                 items(dayExpenses, key = { "exp_${it.id}" }) { expense ->
                     ExpenseRowCard(
                         expense = expense,
+                        onClick = { openedExpenseId = expense.id },
                         onDelete = { onDeleteExpense(expense.id) }
                     )
                 }
             }
         }
+    }
+
+    // Look the expense up from live state so a category change shows immediately.
+    val openedExpense = openedExpenseId?.let { id -> uiState.expensesInCycle.firstOrNull { it.id == id } }
+    if (openedExpense != null) {
+        ExpenseDetailSheet(
+            expense = openedExpense,
+            onDismiss = { openedExpenseId = null },
+            onChangeCategory = { cat -> onChangeExpenseCategory(openedExpense, cat) },
+            onDelete = {
+                openedExpenseId = null
+                onDeleteExpense(openedExpense.id)
+            }
+        )
     }
 }
 
