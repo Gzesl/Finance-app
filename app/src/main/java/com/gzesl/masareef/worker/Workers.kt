@@ -11,6 +11,7 @@ import androidx.work.WorkerParameters
 import com.gzesl.masareef.BuildConfig
 import com.gzesl.masareef.data.local.MizanDatabase
 import com.gzesl.masareef.data.repository.MizanRepository
+import com.gzesl.masareef.domain.FuelBudgetMode
 import com.gzesl.masareef.domain.PaydayCycleEngine
 import com.gzesl.masareef.network.GitHubUpdateChecker
 import com.gzesl.masareef.network.UpdateCheckResult
@@ -44,8 +45,16 @@ class DailySpendSummaryWorker(
             obligations = obligations,
             statuses = statuses,
             debts = debts,
-            expensesInCycle = expenses
+            expensesInCycle = expenses,
+            fuelMonthlyBudget = settings.fuelMonthlyBudget,
+            fuelBudgetMode = FuelBudgetMode.fromName(settings.fuelBudgetMode)
         )
+        val fuel = summary.fuel
+        val fuelNote = when {
+            !fuel.isEnabled -> ""
+            fuel.isOverBudget -> " • تجاوزت مخصص البنزين بـ ${PaydayCycleEngine.formatSar(fuel.overspent)}"
+            else -> " • متبقي البنزين: ${PaydayCycleEngine.formatSar(fuel.remaining)}"
+        }
 
         val title: String
         val body: String
@@ -57,7 +66,7 @@ class DailySpendSummaryWorker(
             body = "صرفت اليوم ${PaydayCycleEngine.formatSar(summary.todayExpenses)} والحد الآمن كان ${PaydayCycleEngine.formatSar(summary.safeDailySpend)}. تبقى ${cycle.remainingDays} يوماً حتى الراتب."
         } else {
             title = "ملخص مصاريف اليومي"
-            body = "صرف اليوم: ${PaydayCycleEngine.formatSar(summary.todayExpenses)} • حدك الآمن: ${PaydayCycleEngine.formatSar(summary.safeDailySpend)} • المتبقي للدورة: ${PaydayCycleEngine.formatSar(summary.remainingSpendableBalance)}"
+            body = "صرف اليوم: ${PaydayCycleEngine.formatSar(summary.todayExpenses)} • حدك الآمن: ${PaydayCycleEngine.formatSar(summary.safeDailySpend)} • المتبقي للدورة: ${PaydayCycleEngine.formatSar(summary.remainingSpendableBalance)}$fuelNote"
         }
 
         NotificationHelper.showNotification(

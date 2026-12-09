@@ -28,7 +28,7 @@ import com.gzesl.masareef.data.model.PendingAlertEntity
         PendingAlertEntity::class,
         MerchantCategoryRuleEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class MizanDatabase : RoomDatabase() {
@@ -76,6 +76,14 @@ abstract class MizanDatabase : RoomDatabase() {
             }
         }
 
-        val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
+        /** v3: monthly fuel allowance and how it is applied to the budget. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `budget_settings` ADD COLUMN `fuelMonthlyBudget` REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `budget_settings` ADD COLUMN `fuelBudgetMode` TEXT NOT NULL DEFAULT 'TRACK'")
+            }
+        }
+
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
     }
 }

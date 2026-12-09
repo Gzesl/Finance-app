@@ -207,7 +207,8 @@ fun MizanApp(
                                 onDeleteExpense = viewModel::deleteExpense,
                                 onChangeExpenseCategory = viewModel::updateExpenseCategory,
                                 onAcceptPendingAlert = { viewModel.acceptPendingAlert(it) },
-                                onDismissPendingAlert = viewModel::dismissPendingAlert
+                                onDismissPendingAlert = viewModel::dismissPendingAlert,
+                                onSaveFuelBudget = viewModel::updateFuelBudget
                             )
                         }
 
@@ -236,6 +237,7 @@ fun MizanApp(
                                 uiState = uiState,
                                 onSaveSalaryAndPayday = viewModel::updateSalaryAndPayday,
                                 onUpdateAlertSettings = viewModel::updateAlertSettings,
+                                onSaveFuelBudget = viewModel::updateFuelBudget,
                                 onCheckForUpdates = viewModel::checkForUpdates,
                                 onExportBackupJson = viewModel::exportBackupJson,
                                 onImportBackupJson = viewModel::importBackupJson,

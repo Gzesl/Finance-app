@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Builds a database in the version 1 layout, then opens it with the current code so Room runs
- * MIGRATION_1_2 and validates the result against the entities.
+ * MIGRATION_1_2 and MIGRATION_2_3 and validates the result against the entities.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -38,6 +38,9 @@ class DatabaseMigrationTest {
             db.execSQL("DROP INDEX `index_pending_alerts_notificationKey`")
             db.execSQL("ALTER TABLE `pending_alerts` DROP COLUMN `notificationKey`")
             db.execSQL("DROP TABLE `merchant_category_rules`")
+            db.execSQL("ALTER TABLE `budget_settings` DROP COLUMN `fuelMonthlyBudget`")
+            db.execSQL("ALTER TABLE `budget_settings` DROP COLUMN `fuelBudgetMode`")
+            db.execSQL("INSERT INTO budget_settings (id, monthlySalary, bankName, paydayDay, dailyAlertEnabled, billReminderEnabled, autoUpdateCheckEnabled, autoSaveParsedNotifications, githubRepoSlug) VALUES (1, 5000.0, '', 25, 1, 1, 1, 0, '')")
             db.execSQL("UPDATE room_master_table SET identity_hash = 'version-1'")
             db.version = 1
 
@@ -56,6 +59,10 @@ class DatabaseMigrationTest {
             assertNull(expenses.first().notificationKey)
             dao.upsertMerchantRule(MerchantCategoryRuleEntity("starbucks", "DINING_COFFEE", "Starbucks"))
             assertEquals(1, dao.getAllMerchantRulesOnce().size)
+            val settings = dao.getSettingsOnce()!!
+            assertEquals(5000.0, settings.monthlySalary, 0.01)
+            assertEquals(0.0, settings.fuelMonthlyBudget, 0.01)
+            assertEquals("TRACK", settings.fuelBudgetMode)
         } finally {
             migrated.close()
             context.deleteDatabase(name)

@@ -1,5 +1,6 @@
 package com.gzesl.masareef.data.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -18,7 +19,13 @@ data class BudgetSettingsEntity(
     val autoUpdateCheckEnabled: Boolean = true,
     val autoSaveParsedNotifications: Boolean = false,
     val githubRepoSlug: String = "Gzesl/Finance-app",
-    val lastKnownRemoteVersion: String? = null
+    val lastKnownRemoteVersion: String? = null,
+    /** Monthly fuel allowance per payday cycle; 0 means the fuel tracker is off. */
+    @ColumnInfo(defaultValue = "0")
+    val fuelMonthlyBudget: Double = 0.0,
+    /** A [com.gzesl.masareef.domain.FuelBudgetMode] name. */
+    @ColumnInfo(defaultValue = "'TRACK'")
+    val fuelBudgetMode: String = "TRACK"
 )
 
 @Serializable

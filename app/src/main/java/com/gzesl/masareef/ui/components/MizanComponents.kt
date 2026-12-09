@@ -324,8 +324,9 @@ fun SalaryWaterfallBar(
     val total = summary.salary.coerceAtLeast(1.0)
     val fixedFrac = (summary.totalFixedObligations / total).toFloat().coerceIn(0f, 1f)
     val debtFrac = (summary.totalActiveDebtInstallments / total).toFloat().coerceIn(0f, 1f)
-    val expenseFrac = (summary.totalExpensesInCycle / total).toFloat().coerceIn(0f, 1f)
-    val freeFrac = (1f - fixedFrac - debtFrac - expenseFrac).coerceAtLeast(0f)
+    val fuelFrac = (summary.fuel.reservedFromSalary / total).toFloat().coerceIn(0f, 1f)
+    val expenseFrac = (summary.expensesChargedToBalance / total).toFloat().coerceIn(0f, 1f)
+    val freeFrac = (1f - fixedFrac - debtFrac - fuelFrac - expenseFrac).coerceAtLeast(0f)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -372,6 +373,14 @@ fun SalaryWaterfallBar(
                         .background(AmberSecondary)
                 )
             }
+            if (fuelFrac > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .weight(fuelFrac)
+                        .height(10.dp)
+                        .background(ExpenseCategory.FUEL_CAR.accentColor.copy(alpha = 0.55f))
+                )
+            }
             if (expenseFrac > 0.01f) {
                 Box(
                     modifier = Modifier
@@ -396,6 +405,9 @@ fun SalaryWaterfallBar(
         ) {
             WaterfallLegendDot("التزامات", SkyTertiary)
             WaterfallLegendDot("ديون", AmberSecondary)
+            if (fuelFrac > 0.01f) {
+                WaterfallLegendDot("بنزين", ExpenseCategory.FUEL_CAR.accentColor.copy(alpha = 0.55f))
+            }
             WaterfallLegendDot("مصروف", RoseError)
             WaterfallLegendDot("متبقي", EmeraldPrimary)
         }

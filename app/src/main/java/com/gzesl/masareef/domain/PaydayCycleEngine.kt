@@ -1,6 +1,7 @@
 package com.gzesl.masareef.domain
 
 import com.gzesl.masareef.data.model.DebtEntity
+import com.gzesl.masareef.data.model.ExpenseCategory
 import com.gzesl.masareef.data.model.ExpenseEntity
 import com.gzesl.masareef.data.model.FixedObligationEntity
 import com.gzesl.masareef.data.model.ObligationCycleStatusEntity
@@ -29,13 +30,20 @@ data class BudgetSummary(
     val unpaidFixedObligations: Double,
     val totalActiveDebtInstallments: Double,
     val spendablePool: Double,
+    /** Everything actually spent this cycle, fuel included. */
     val totalExpensesInCycle: Double,
+    /** Spending that reduced the free balance (fuel paid from a reserved envelope is excluded). */
+    val expensesChargedToBalance: Double,
+    /** Today's spending counted against the safe daily limit. */
     val todayExpenses: Double,
+    /** Today's fuel purchases paid from the reserved fuel envelope (not in [todayExpenses]). */
+    val todayFuelFromReserve: Double,
     val remainingSpendableBalance: Double,
     val safeDailySpend: Double,
     val todayRemainingSafe: Double,
     val isOverspendingToday: Boolean,
-    val isCycleDeficit: Boolean
+    val isCycleDeficit: Boolean,
+    val fuel: FuelBudgetStatus
 )
 
 data class DebtProjection(
@@ -134,7 +142,9 @@ object PaydayCycleEngine {
         statuses: List<ObligationCycleStatusEntity>,
         debts: List<DebtEntity>,
         expensesInCycle: List<ExpenseEntity>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        fuelMonthlyBudget: Double = 0.0,
+        fuelBudgetMode: FuelBudgetMode = FuelBudgetMode.TRACK
     ): BudgetSummary {
         val statusMap = statuses.associateBy { it.obligationId }
 
@@ -157,15 +167,34 @@ object PaydayCycleEngine {
             .filter { it.isActive && it.remainingBalance > 0.01 }
             .sumOf { minOf(it.monthlyInstallment, it.remainingBalance) }
 
-        val spendablePool = salary - totalFixed - activeDebtInstallments
-        val totalExpenses = expensesInCycle.sumOf { it.amount }
+        val fuelBudget = fuelMonthlyBudget.coerceAtLeast(0.0)
+        val reserveFuel = fuelBudgetMode == FuelBudgetMode.RESERVE && fuelBudget > 0.0
+        val fuelReserved = if (reserveFuel) fuelBudget else 0.0
 
         val todayBounds = dayBoundsMillis(nowMillis)
-        val todayExpenses = expensesInCycle
-            .filter { it.timestampMillis in todayBounds.first..todayBounds.second }
-            .sumOf { it.amount }
+        val (fuelExpenses, otherExpenses) = expensesInCycle.partition { isFuelExpense(it) }
+        val fuelSpent = fuelExpenses.sumOf { it.amount }
+        val totalExpenses = expensesInCycle.sumOf { it.amount }
 
-        val remainingSpendable = spendablePool - totalExpenses
+        // In RESERVE mode fuel is paid from the envelope; only the part above it touches the free balance.
+        val fuelCharged = if (reserveFuel) (fuelSpent - fuelBudget).coerceAtLeast(0.0) else fuelSpent
+        val chargedExpenses = otherExpenses.sumOf { it.amount } + fuelCharged
+
+        fun isToday(e: ExpenseEntity) = e.timestampMillis in todayBounds.first..todayBounds.second
+        val todayOther = otherExpenses.filter(::isToday).sumOf { it.amount }
+        val todayFuel = fuelExpenses.filter(::isToday).sumOf { it.amount }
+        val todayFuelCharged = if (reserveFuel) {
+            val fuelBeforeToday = fuelExpenses.filter { it.timestampMillis < todayBounds.first }.sumOf { it.amount }
+            val overBefore = (fuelBeforeToday - fuelBudget).coerceAtLeast(0.0)
+            val overAfter = (fuelBeforeToday + todayFuel - fuelBudget).coerceAtLeast(0.0)
+            overAfter - overBefore
+        } else {
+            todayFuel
+        }
+        val todayExpenses = todayOther + todayFuelCharged
+
+        val spendablePool = salary - totalFixed - activeDebtInstallments - fuelReserved
+        val remainingSpendable = spendablePool - chargedExpenses
         val safeDaily = (remainingSpendable / cycle.remainingDays.coerceAtLeast(1)).coerceAtLeast(0.0)
         val todayRemaining = safeDaily - todayExpenses
 
@@ -178,14 +207,27 @@ object PaydayCycleEngine {
             totalActiveDebtInstallments = activeDebtInstallments,
             spendablePool = spendablePool,
             totalExpensesInCycle = totalExpenses,
+            expensesChargedToBalance = chargedExpenses,
             todayExpenses = todayExpenses,
+            todayFuelFromReserve = todayFuel - todayFuelCharged,
             remainingSpendableBalance = remainingSpendable,
             safeDailySpend = safeDaily,
             todayRemainingSafe = todayRemaining,
             isOverspendingToday = todayExpenses > 0 && todayRemaining < -0.01,
-            isCycleDeficit = remainingSpendable < -0.01
+            isCycleDeficit = remainingSpendable < -0.01,
+            fuel = FuelBudgetStatus(
+                monthlyBudget = fuelBudget,
+                mode = fuelBudgetMode,
+                spent = fuelSpent,
+                purchaseCount = fuelExpenses.size,
+                reservedFromSalary = fuelReserved,
+                chargedToBalance = fuelCharged
+            )
         )
     }
+
+    fun isFuelExpense(expense: ExpenseEntity): Boolean =
+        ExpenseCategory.fromNameOrLabel(expense.category) == ExpenseCategory.FUEL_CAR
 
     fun projectDebt(
         debt: DebtEntity,

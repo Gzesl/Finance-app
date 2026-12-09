@@ -62,6 +62,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gzesl.masareef.BuildConfig
 import com.gzesl.masareef.domain.BankMessageParser
+import com.gzesl.masareef.domain.FuelBudgetMode
+import com.gzesl.masareef.ui.components.FuelBudgetForm
 import com.gzesl.masareef.network.ApkUpdateInstaller
 import com.gzesl.masareef.network.UpdateCheckResult
 import com.gzesl.masareef.service.BankNotificationListenerService
@@ -88,6 +90,7 @@ fun SettingsScreen(
     uiState: MizanUiState,
     onSaveSalaryAndPayday: (defaultSalary: Double, bankName: String, paydayDay: Int, cycleOverride: Double?) -> Unit,
     onUpdateAlertSettings: (daily: Boolean, bills: Boolean, updates: Boolean, autoSave: Boolean) -> Unit,
+    onSaveFuelBudget: (Double, FuelBudgetMode) -> Unit,
     onCheckForUpdates: () -> Unit,
     onExportBackupJson: suspend () -> String,
     onImportBackupJson: (String) -> Unit,
@@ -245,6 +248,22 @@ fun SettingsScreen(
                 ) {
                     Text("حفظ إعدادات الراتب")
                 }
+            }
+        }
+
+        // Monthly fuel allowance
+        item {
+            SettingsSectionCard(title = "خانة البنزين الشهرية") {
+                Text(
+                    text = "كل مصروف بتصنيف «بنزين وسيارة» — يدوي أو من إشعار البنك — يُحتسب هنا تلقائياً، ولا يُخصم من الميزانية أكثر من مرة.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted
+                )
+                FuelBudgetForm(
+                    initialAmount = uiState.settings.fuelMonthlyBudget,
+                    initialMode = FuelBudgetMode.fromName(uiState.settings.fuelBudgetMode),
+                    onSave = onSaveFuelBudget
+                )
             }
         }
 

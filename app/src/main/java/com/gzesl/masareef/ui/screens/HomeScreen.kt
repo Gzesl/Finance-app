@@ -48,10 +48,13 @@ import androidx.compose.ui.unit.dp
 import com.gzesl.masareef.data.model.ExpenseCategory
 import com.gzesl.masareef.data.model.ExpenseEntity
 import com.gzesl.masareef.data.model.PendingAlertEntity
+import com.gzesl.masareef.domain.FuelBudgetMode
 import com.gzesl.masareef.domain.PaydayCycleEngine
 import com.gzesl.masareef.ui.components.BentoMetricTile
 import com.gzesl.masareef.ui.components.CockpitHeroCard
 import com.gzesl.masareef.ui.components.ExpenseRowCard
+import com.gzesl.masareef.ui.components.FuelBudgetCard
+import com.gzesl.masareef.ui.components.FuelBudgetDialog
 import com.gzesl.masareef.ui.components.PendingBankAlertBanner
 import com.gzesl.masareef.ui.sheets.ExpenseDetailSheet
 import com.gzesl.masareef.ui.theme.AmberSecondary
@@ -84,8 +87,10 @@ fun HomeScreen(
     onChangeExpenseCategory: (ExpenseEntity, ExpenseCategory) -> Unit,
     onAcceptPendingAlert: (PendingAlertEntity) -> Unit,
     onDismissPendingAlert: (Long) -> Unit,
+    onSaveFuelBudget: (Double, FuelBudgetMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showFuelDialog by remember { mutableStateOf(false) }
     var selectedCategoryFilter by remember { mutableStateOf<ExpenseCategory?>(null) }
     var openedExpenseId by remember { mutableStateOf<Long?>(null) }
 
@@ -170,7 +175,12 @@ fun HomeScreen(
                     BentoMetricTile(
                         title = "صرف اليوم",
                         value = PaydayCycleEngine.formatSar(uiState.budgetSummary.todayExpenses),
-                        subtitle = if (uiState.budgetSummary.isOverspendingToday) "تجاوزت الحد اليومي" else "ضمن الحد الآمن",
+                        subtitle = when {
+                            uiState.budgetSummary.isOverspendingToday -> "تجاوزت الحد اليومي"
+                            uiState.budgetSummary.todayFuelFromReserve > 0.0 ->
+                                "+ ${PaydayCycleEngine.formatSar(uiState.budgetSummary.todayFuelFromReserve)} بنزين من المخصص"
+                            else -> "ضمن الحد الآمن"
+                        },
                         accent = if (uiState.budgetSummary.isOverspendingToday) RoseError else EmeraldBright,
                         modifier = Modifier.weight(1f)
                     )
@@ -205,6 +215,14 @@ fun HomeScreen(
                     )
                 }
             }
+        }
+
+        item {
+            FuelBudgetCard(
+                fuel = uiState.budgetSummary.fuel,
+                onEdit = { showFuelDialog = true },
+                onAddFuelExpense = { onOpenAddExpense(ExpenseCategory.FUEL_CAR) }
+            )
         }
 
         // 1-Tap Quick-Capture Category Dock + Bank SMS Action
@@ -414,6 +432,14 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showFuelDialog) {
+        FuelBudgetDialog(
+            fuel = uiState.budgetSummary.fuel,
+            onDismiss = { showFuelDialog = false },
+            onSave = onSaveFuelBudget
+        )
     }
 
     // Look the expense up from live state so a category change shows immediately.

@@ -16,6 +16,7 @@ import com.gzesl.masareef.data.repository.MizanRepository
 import com.gzesl.masareef.domain.BankMessageParser
 import com.gzesl.masareef.domain.BudgetSummary
 import com.gzesl.masareef.domain.DebtProjection
+import com.gzesl.masareef.domain.FuelBudgetMode
 import com.gzesl.masareef.domain.PaydayCycleEngine
 import com.gzesl.masareef.domain.PaydayCycleInfo
 import com.gzesl.masareef.network.GitHubUpdateChecker
@@ -127,7 +128,9 @@ class MizanViewModel(
             obligations = bundle.obligations,
             statuses = bundle.statuses,
             debts = debts,
-            expensesInCycle = bundle.expenses
+            expensesInCycle = bundle.expenses,
+            fuelMonthlyBudget = bundle.settings.fuelMonthlyBudget,
+            fuelBudgetMode = FuelBudgetMode.fromName(bundle.settings.fuelBudgetMode)
         )
 
         val statusMap = bundle.statuses.associateBy { it.obligationId }
@@ -351,6 +354,20 @@ class MizanViewModel(
             }
             repository.setCycleSalaryOverride(cycleKey, cycleSalaryOverride)
             statusMessageFlow.value = "تم حفظ إعدادات الراتب والدورة"
+        }
+    }
+
+    fun updateFuelBudget(monthlyAmount: Double, mode: FuelBudgetMode) {
+        val amount = monthlyAmount.coerceAtLeast(0.0)
+        viewModelScope.launch {
+            repository.updateSettings {
+                it.copy(fuelMonthlyBudget = amount, fuelBudgetMode = mode.name)
+            }
+            statusMessageFlow.value = if (amount <= 0.0) {
+                "تم إيقاف خانة البنزين"
+            } else {
+                "تم حفظ مخصص البنزين: ${PaydayCycleEngine.formatSar(amount)} شهرياً (${mode.arabicLabel})"
+            }
         }
     }
 
