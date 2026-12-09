@@ -140,7 +140,7 @@ class BankAlertIngestTest {
 
     @Test
     fun `backup round-trip keeps learned merchant rules`() = runBlocking {
-        repo.learnMerchantCategory("Abu Fahad Kitchen", ExpenseCategory.DINING_COFFEE)
+        repo.learnMerchantCategory("Abu Fahad Trading", ExpenseCategory.DINING_COFFEE)
         val json = repo.exportBackupJson()
         db.mizanDao().clearMerchantRules()
         assertTrue(repo.importBackupJson(json).isSuccess)
