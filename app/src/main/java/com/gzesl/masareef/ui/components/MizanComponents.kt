@@ -263,27 +263,37 @@ fun CockpitHeroCard(
                             color = TextMuted
                         )
                         Spacer(Modifier.height(4.dp))
-                        val paceBadge = when {
-                            summary.isCycleDeficit -> "عجز في الميزانية"
-                            summary.todayRemainingSafe < 0 -> "تجاوزت اليوم بـ ${PaydayCycleEngine.formatSar(-summary.todayRemainingSafe)}"
-                            else -> "متبقي لليوم ${PaydayCycleEngine.formatSar(summary.todayRemainingSafe)}"
-                        }
+                        val freeColor = if (summary.remainingSpendableBalance >= 0) EmeraldBright else RoseError
                         Surface(
-                            color = healthColor.copy(alpha = 0.14f),
+                            color = freeColor.copy(alpha = 0.14f),
                             shape = RoundedCornerShape(50)
                         ) {
                             Text(
-                                text = paceBadge,
+                                text = "الحر المتبقي ${PaydayCycleEngine.formatSar(summary.remainingSpendableBalance)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = healthColor,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                color = freeColor,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .testTag("available_balance_value")
                             )
                         }
                     }
                 }
 
-                // Salary Waterfall Allocation Bar
-                SalaryWaterfallBar(summary = summary)
+                // Salary Waterfall Allocation Bar, headed by what is left to spend today
+                val todayText = when {
+                    summary.isCycleDeficit -> "عجز في الميزانية"
+                    summary.todayRemainingSafe < 0 -> "تجاوزت اليوم بـ ${PaydayCycleEngine.formatSar(-summary.todayRemainingSafe)}"
+                    else -> "متبقي لليوم: ${PaydayCycleEngine.formatSar(summary.todayRemainingSafe)}"
+                }
+                SalaryWaterfallBar(
+                    summary = summary,
+                    trailingText = todayText,
+                    trailingColor = healthColor,
+                    trailingTestTag = "today_remaining_value"
+                )
 
                 if (summary.isCycleDeficit) {
                     Surface(
@@ -319,7 +329,10 @@ fun CockpitHeroCard(
 @Composable
 fun SalaryWaterfallBar(
     summary: BudgetSummary,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trailingText: String = "الحر المتبقي: ${PaydayCycleEngine.formatSar(summary.remainingSpendableBalance)}",
+    trailingColor: Color = if (summary.remainingSpendableBalance >= 0) EmeraldBright else RoseError,
+    trailingTestTag: String = "waterfall_trailing_value"
 ) {
     val total = summary.salary.coerceAtLeast(1.0)
     val fixedFrac = (summary.totalFixedObligations / total).toFloat().coerceIn(0f, 1f)
@@ -334,18 +347,24 @@ fun SalaryWaterfallBar(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "توزيع الراتب (${PaydayCycleEngine.formatSar(summary.salary)})",
                 style = MaterialTheme.typography.labelMedium,
-                color = TextSecondary
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             Text(
-                text = "الحر المتبقي: ${PaydayCycleEngine.formatSar(summary.remainingSpendableBalance)}",
+                text = trailingText,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (summary.remainingSpendableBalance >= 0) EmeraldBright else RoseError,
-                fontWeight = FontWeight.Bold
+                color = trailingColor,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.testTag(trailingTestTag)
             )
         }
 
