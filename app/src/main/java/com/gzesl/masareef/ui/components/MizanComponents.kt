@@ -246,53 +246,53 @@ fun CockpitHeroCard(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier.padding(top = 10.dp)
                     ) {
+                        // Primary figure: what can still be spent today.
+                        val overToday = summary.todayRemainingSafe < 0
+                        val todayValue = PaydayCycleEngine.formatSar(
+                            kotlin.math.abs(summary.todayRemainingSafe),
+                            includeCurrency = false
+                        )
                         Text(
-                            text = "الحد اليومي الآمن",
+                            text = if (overToday) "تجاوزت حد اليوم بـ" else "المتبقي لليوم",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
                         Text(
-                            text = PaydayCycleEngine.formatSar(summary.safeDailySpend, includeCurrency = false),
-                            style = MaterialTheme.typography.displayLarge,
+                            text = todayValue,
+                            style = if (todayValue.length > 7) MaterialTheme.typography.displayMedium else MaterialTheme.typography.displayLarge,
                             color = healthColor,
-                            modifier = Modifier.testTag("safe_daily_spend_value")
+                            maxLines = 1,
+                            modifier = Modifier.testTag("today_remaining_value")
                         )
                         Text(
-                            text = "ر.س / يوم",
+                            text = "ر.س",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextMuted
                         )
                         Spacer(Modifier.height(4.dp))
-                        val freeColor = if (summary.remainingSpendableBalance >= 0) EmeraldBright else RoseError
+                        // Secondary: the daily safe limit, where the free balance used to be.
                         Surface(
-                            color = freeColor.copy(alpha = 0.14f),
+                            color = healthColor.copy(alpha = 0.14f),
                             shape = RoundedCornerShape(50)
                         ) {
                             Text(
-                                text = "الحر المتبقي ${PaydayCycleEngine.formatSar(summary.remainingSpendableBalance)}",
+                                text = "الحد اليومي الآمن ${PaydayCycleEngine.formatSar(summary.safeDailySpend)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = freeColor,
+                                color = healthColor,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 modifier = Modifier
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
-                                    .testTag("available_balance_value")
+                                    .testTag("safe_daily_spend_value")
                             )
                         }
                     }
                 }
 
-                // Salary Waterfall Allocation Bar, headed by what is left to spend today
-                val todayText = when {
-                    summary.isCycleDeficit -> "عجز في الميزانية"
-                    summary.todayRemainingSafe < 0 -> "تجاوزت اليوم بـ ${PaydayCycleEngine.formatSar(-summary.todayRemainingSafe)}"
-                    else -> "متبقي لليوم: ${PaydayCycleEngine.formatSar(summary.todayRemainingSafe)}"
-                }
+                // Salary Waterfall Allocation Bar, headed by the free balance left in the cycle
                 SalaryWaterfallBar(
                     summary = summary,
-                    trailingText = todayText,
-                    trailingColor = healthColor,
-                    trailingTestTag = "today_remaining_value"
+                    trailingTestTag = "available_balance_value"
                 )
 
                 if (summary.isCycleDeficit) {
