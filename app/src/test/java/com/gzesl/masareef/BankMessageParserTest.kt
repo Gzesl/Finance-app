@@ -134,4 +134,51 @@ class BankMessageParserTest {
         assertEquals(a, b)
         assertNotEquals(a, c)
     }
+
+    private fun parsed(text: String) = requireNotNull(BankMessageParser.parse(text)) { "not parsed: $text" }
+
+    @Test
+    fun `Al Rajhi PoS amounts are read in every written form`() {
+        mapOf(
+            "شراء PoS\nبـSAR 18\nمن THAMER BR\nمدى-ابل باي *1234\nفي 08/12/26 21:15" to 18.0,
+            "شراء PoS\nبـSAR 18.50\nمن Yazeed re" to 18.5,
+            "شراء PoS\nSAR 18بـ\nمن THAMER BR" to 18.0,
+            "شراء PoS\nSAR 18.50بـ\nمن THAMER BR" to 18.5,
+            "شراء PoS\nمبلغ:SAR 79\nمن: MLBOSATAL" to 79.0,
+            "شراء PoS\nبـ\u200FSAR\u200F 18.50\nمن THAMER BR" to 18.5,
+            "شراء\nبـ18.50 SAR\nمن THAMER BR" to 18.5,
+            "شراء بـ18 ر.س من THAMER BR" to 18.0,
+            "شراء PoS\nبـSAR 25\nمن THAMER BR\nالرصيد:SAR 1,200" to 25.0
+        ).forEach { (msg, amount) ->
+            assertEquals(msg, amount, parsed(msg).amount, 0.001)
+            assertTrue(msg, parsed(msg).isExpenseTransaction)
+        }
+    }
+
+    @Test
+    fun `Al Rajhi PoS merchants are extracted cleanly`() {
+        assertEquals("Thamer Br", parsed("شراء PoS\nبـSAR 18\nمن THAMER BR\nمدى-ابل باي *1234").merchant)
+        assertEquals("Yazeed re", parsed("شراء PoS\nعبر:*1234;مدى-ابل باي\nبـSAR 18.50\nلدى:Yazeed re\nفي:2026-12-08 21:15").merchant)
+        assertEquals("Mlbosatal", parsed("شراء PoS\nبـSAR 79\nمن MLBOSATAL").merchant)
+    }
+
+    @Test
+    fun `Al Rajhi PoS merchants get a sensible category`() {
+        fun cat(merchant: String) = parsed("شراء PoS\nبـSAR 30\nمن $merchant\nمدى-ابل باي *1234").suggestedCategory
+        assertEquals(ExpenseCategory.FUEL_CAR, cat("ALDREES 4410"))
+        assertEquals(ExpenseCategory.DINING_COFFEE, cat("AL ROMANSIAH REST"))
+        assertEquals(ExpenseCategory.GROCERIES, cat("OTHAIM MARKETS"))
+        assertEquals(ExpenseCategory.SHOPPING, cat("MLBOSATAL"))
+        assertEquals(ExpenseCategory.OTHER, cat("THAMER BR"))
+    }
+
+    @Test
+    fun `valid PoS purchases are never treated as declined`() {
+        listOf(
+            "شراء PoS\nبـSAR 18\nمن THAMER BR\nمدى-ابل باي *1234",
+            "شراء PoS\nبـSAR 18.50\nلدى:Yazeed re\nإذا لم تقم بهذه العملية اتصل بنا لرفضها"
+        ).forEach { msg -> assertFalse(msg, BankMessageParser.isDeclinedOrFailed(msg)) }
+        assertTrue(BankMessageParser.isDeclinedOrFailed("شراء PoS مرفوضة\nبـSAR 18\nمن THAMER BR"))
+        assertTrue(BankMessageParser.isLikelyBankNotification("com.alrajhiretailapp", "شراء PoS", "بـSAR 18\nمن THAMER BR"))
+    }
 }

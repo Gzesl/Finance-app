@@ -96,12 +96,12 @@ class BankAlertIngestTest {
 
     @Test
     fun `manual re-categorization is remembered for the merchant`() = runBlocking {
-        repo.recordIncomingBankAlert(bank, "الراجحي", "شراء بمبلغ 40 ر.س لدى ABU FAHAD KITCHEN", postedAtMillis = t0)
+        repo.recordIncomingBankAlert(bank, "الراجحي", "شراء بمبلغ 40 ر.س لدى ABU FAHAD TRADING", postedAtMillis = t0)
         val first = expenses().single()
         assertEquals(ExpenseCategory.OTHER.name, first.category)
 
         repo.updateExpenseCategory(first, ExpenseCategory.DINING_COFFEE)
-        repo.recordIncomingBankAlert(bank, "الراجحي", "شراء بمبلغ 55 ر.س لدى ABU FAHAD KITCHEN 3", postedAtMillis = t0 + 86_400_000L)
+        repo.recordIncomingBankAlert(bank, "الراجحي", "شراء بمبلغ 55 ر.س لدى ABU FAHAD TRADING 3", postedAtMillis = t0 + 86_400_000L)
         val all = expenses()
         assertEquals(2, all.size)
         assertTrue(all.all { it.category == ExpenseCategory.DINING_COFFEE.name })
@@ -144,6 +144,37 @@ class BankAlertIngestTest {
         val json = repo.exportBackupJson()
         db.mizanDao().clearMerchantRules()
         assertTrue(repo.importBackupJson(json).isSuccess)
-        assertEquals(ExpenseCategory.DINING_COFFEE, repo.learnedRules()["abu fahad kitchen"])
+        assertEquals(ExpenseCategory.DINING_COFFEE, repo.learnedRules()["abu fahad trading"])
+    }
+
+    @Test
+    fun `Al Rajhi PoS notifications are recorded and counted`() = runBlocking {
+        repo.recordIncomingBankAlert(bank, "شراء PoS", "بـSAR 18\nمن THAMER BR\nمدى-ابل باي *1234\nفي 08/12/26 09:15", postedAtMillis = t0)
+        repo.recordIncomingBankAlert(bank, "شراء PoS", "عبر:*1234;مدى-ابل باي\nبـSAR 18.50\nلدى:Yazeed re\nفي:2026-12-08 13:02", postedAtMillis = t0 + 4 * 3_600_000L)
+        repo.recordIncomingBankAlert(bank, "شراء PoS", "بـ\u200FSAR\u200F 79\nمن ALDREES 4410\nمدى *1234", postedAtMillis = t0 + 6 * 3_600_000L)
+
+        val all = expenses().sortedBy { it.timestampMillis }
+        assertEquals(listOf(18.0, 18.5, 79.0), all.map { it.amount })
+        assertEquals(listOf("Thamer Br", "Yazeed re", "Aldrees"), all.map { it.merchant })
+        assertEquals(ExpenseCategory.FUEL_CAR.name, all.last().category)
+    }
+
+    @Test
+    fun `same amount at different merchants a minute apart are two purchases`() = runBlocking {
+        repo.recordIncomingBankAlert(bank, "شراء PoS", "بـSAR 18\nمن THAMER BR", postedAtMillis = t0)
+        repo.recordIncomingBankAlert(bank, "شراء PoS", "بـSAR 18\nمن Yazeed re", postedAtMillis = t0 + 60_000)
+        assertEquals(2, expenses().size)
+    }
+
+    @Test
+    fun `purchases without a merchant name a few minutes apart are both kept`() = runBlocking {
+        repo.recordIncomingBankAlert(bank, "شراء PoS", "بـSAR 25 مدى *1234 09:10", postedAtMillis = t0)
+        repo.recordIncomingBankAlert(bank, "شراء PoS", "بـSAR 25 مدى *1234 09:14", postedAtMillis = t0 + 4 * 60_000)
+        assertEquals(2, expenses().size)
+    }
+
+    @Test
+    fun `new installs record bank notifications automatically`() {
+        assertTrue(com.gzesl.masareef.data.model.BudgetSettingsEntity().autoSaveParsedNotifications)
     }
 }

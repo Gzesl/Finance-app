@@ -17,7 +17,7 @@ data class BudgetSettingsEntity(
     val dailyAlertEnabled: Boolean = true,
     val billReminderEnabled: Boolean = true,
     val autoUpdateCheckEnabled: Boolean = true,
-    val autoSaveParsedNotifications: Boolean = false,
+    val autoSaveParsedNotifications: Boolean = true,
     val githubRepoSlug: String = "Gzesl/Finance-app",
     val lastKnownRemoteVersion: String? = null,
     /** Monthly fuel allowance per payday cycle; 0 means the fuel tracker is off. */

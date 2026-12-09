@@ -28,7 +28,7 @@ import com.gzesl.masareef.data.model.PendingAlertEntity
         PendingAlertEntity::class,
         MerchantCategoryRuleEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class MizanDatabase : RoomDatabase() {
@@ -84,6 +84,16 @@ abstract class MizanDatabase : RoomDatabase() {
             }
         }
 
-        val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        /**
+         * v4: bank notifications are recorded as expenses automatically. Earlier versions queued
+         * them for approval by default, so purchases silently stayed out of the totals.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE `budget_settings` SET `autoSaveParsedNotifications` = 1")
+            }
+        }
+
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
     }
 }

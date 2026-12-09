@@ -8,6 +8,7 @@ import com.gzesl.masareef.data.model.MerchantCategoryRuleEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -15,7 +16,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Builds a database in the version 1 layout, then opens it with the current code so Room runs
- * MIGRATION_1_2 and MIGRATION_2_3 and validates the result against the entities.
+ * all migrations and validates the result against the entities.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -63,6 +64,8 @@ class DatabaseMigrationTest {
             assertEquals(5000.0, settings.monthlySalary, 0.01)
             assertEquals(0.0, settings.fuelMonthlyBudget, 0.01)
             assertEquals("TRACK", settings.fuelBudgetMode)
+            // v4 turns on automatic recording of bank notifications.
+            assertTrue(settings.autoSaveParsedNotifications)
         } finally {
             migrated.close()
             context.deleteDatabase(name)

@@ -66,10 +66,22 @@ object BankMessageParser {
 
     private const val NUMBER = """([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)"""
 
+    /**
+     * Currency/amount word followed by a number ("SAR 18", "بمبلغ 18", "بـSAR 18.50") or a number
+     * followed by a currency ("18.50 SAR", "18 ر.س"). The Arabic preposition "بـ" may be glued to
+     * the currency word, as in Al Rajhi "شراء PoS" alerts.
+     */
     private val amountPatterns = listOf(
-        Regex("""(?<![\p{L}])(?:بمبلغ|مبلغ|بقيمة|قيمة|amount|sar|ر\.س|ريال|رس)[:\s]*$NUMBER""", RegexOption.IGNORE_CASE),
-        Regex("""$NUMBER\s*(?:ر\.س|ريال|sar|رس)""", RegexOption.IGNORE_CASE)
+        Regex("""(?:(?<![\p{L}])|(?<=ب))(?:بمبلغ|مبلغ|بقيمة|قيمة|amount|sar|sr|ر\.س|ريال|رس)[:\s]*$NUMBER""", RegexOption.IGNORE_CASE),
+        Regex("""$NUMBER\s*(?:ر\.س|ريال|(?:sar|sr|رس)(?![\p{L}]))""", RegexOption.IGNORE_CASE)
     )
+
+    /** Invisible direction marks, zero-width characters and tatweel that banks put inside SMS text. */
+    private val invisibleChars = Regex("""[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u0640]""")
+
+    /** Digits unified, invisible marks and tatweel removed, non-breaking spaces made plain. */
+    fun prepareForParsing(input: String): String =
+        invisibleChars.replace(normalizeDigits(input), "").replace('\u00A0', ' ').replace('\u202F', ' ')
 
     private val amountWords = listOf("بمبلغ", "مبلغ", "بقيمه", "قيمه", "amount")
 
@@ -122,7 +134,7 @@ object BankMessageParser {
 
     /** True when the message reports a declined, failed, cancelled, reversed or refunded transaction. */
     fun isDeclinedOrFailed(text: String): Boolean {
-        var normalized = normalizeForMatch(text)
+        var normalized = normalizeForMatch(prepareForParsing(text))
         boilerplateClauses.forEach { normalized = it.replace(normalized, " ") }
         return declinedKeywords.any { normalized.contains(it) }
     }
@@ -131,7 +143,7 @@ object BankMessageParser {
         rawInput: String,
         learnedRules: Map<String, ExpenseCategory> = emptyMap()
     ): BankAlertAnalysis {
-        val text = normalizeDigits(rawInput).trim()
+        val text = prepareForParsing(rawInput).trim()
         if (text.isBlank()) return BankAlertAnalysis.Ignored(IgnoreReason.EMPTY)
 
         val match = normalizeForMatch(text)
@@ -167,6 +179,9 @@ object BankMessageParser {
         rawInput: String,
         learnedRules: Map<String, ExpenseCategory> = emptyMap()
     ): ParsedBankAlert? = (analyze(rawInput, learnedRules) as? BankAlertAnalysis.Parsed)?.alert
+
+    /** True when the text contains a transaction amount (balance figures don't count). */
+    fun containsAmount(text: String): Boolean = extractAmount(prepareForParsing(text)) != null
 
     private fun extractAmount(text: String): Double? {
         val candidates = amountPatterns
@@ -262,7 +277,8 @@ object BankMessageParser {
             "بنزين", "محطه", "محطات", "الدريس", "aldrees", "ساسكو", "sasco", "نفط", "naft", "بترومين", "petromin",
             "ارامكو", "aramco", "وقود", "fuel", "petrol", "gas station", "غسيل", "car wash", "تشحيم", "زيوت",
             "قطع غيار", "اوبر", "uber", "كريم", "careem", "bolt", "بولت", "jeeny", "جيني", "مواقف", "parking",
-            "yelo", "يلو", "تاجير سيارات", "سياره"
+            "yelo", "يلو", "تاجير سيارات", "سياره", "mahatta", "mahattah", "petrol station", "waqood",
+            "gas", "fuel station"
         ),
         ExpenseCategory.DINING_COFFEE to listOf(
             "ستاربكس", "starbucks", "دانكن", "dunkin", "قهوه", "كوفي", "coffee", "كافيه", "cafe", "café",
@@ -270,13 +286,17 @@ object BankMessageParser {
             "مطعم", "مطاعم", "restaurant", "برجر", "burger", "بيتزا", "pizza", "شاورما", "shawarma", "شاورمر",
             "كنتاكي", "kfc", "ماكدونالدز", "mcdonald", "البيك", "albaik", "هرفي", "herfy", "كودو", "kudu",
             "دومينوز", "domino", "صب واي", "subway", "maestro", "جاهز", "jahez", "هنقرستيشن", "hungerstation",
-            "مرسول", "mrsool", "ذا شفز", "the chefz", "chefz", "كيتا", "keeta", "حلويات", "مخبز", "bakery"
+            "مرسول", "mrsool", "ذا شفز", "the chefz", "chefz", "كيتا", "keeta", "حلويات", "مخبز", "bakery",
+            "rest", "resto", "rstrnt", "restaurnt", "grill", "kitchen", "broast", "بروستد", "mataam", "matam",
+            "مقهي", "محمصه", "roastery", "roasters", "brew", "juice", "عصير", "عصيرات", "مندي", "mandi",
+            "الرومانسيه", "romansiah", "شاورمر", "shawarmer", "فطاير", "fatayer", "كبسه", "حنيذ", "food", "foods"
         ),
         ExpenseCategory.GROCERIES to listOf(
             "بنده", "panda", "العثيم", "othaim", "التميمي", "tamimi", "الدانوب", "دانوب", "danube", "لولو", "lulu",
             "كارفور", "carrefour", "نستو", "nesto", "المزرعه", "farm superstores", "بن داود", "bin dawood",
             "مانويل", "manuel", "الرايه", "سوبرماركت", "supermarket", "هايبر", "hyper", "بقاله", "grocery",
-            "مقاضي", "تموينات", "نينجا", "ninja", "اسواق", "خضار", "لحوم", "ملحمه"
+            "مقاضي", "تموينات", "نينجا", "ninja", "اسواق", "خضار", "لحوم", "ملحمه", "market", "mart",
+            "minimart", "baqala", "bakala", "tamween", "tamweenat", "سوق", "souq"
         ),
         ExpenseCategory.OBLIGATIONS to listOf(
             "سداد", "sadad", "فاتوره", "bill", "كهرباء", "electricity", "مياه", "nwc", "stc", "موبايلي", "mobily",
@@ -286,7 +306,7 @@ object BankMessageParser {
             "امازون", "amazon", "نون", "noon", "جرير", "jarir", "اكسترا", "extra", "شي ان", "shein", "ايكيا", "ikea",
             "apple", "ابل", "سنتربوينت", "centrepoint", "زارا", "zara", "h&m", "نمشي", "namshi", "ماكس", "max",
             "مول", "mall", "ملابس", "عطور", "perfume", "نايس ون", "nice one", "trendyol", "temu", "تيمو",
-            "aliexpress", "متجر", "store"
+            "aliexpress", "متجر", "store", "ملبوسات", "mlbos", "malabis", "fashion", "boutique", "بوتيك"
         )
     )
 
@@ -353,7 +373,7 @@ object BankMessageParser {
             "messages", "messaging", "mms", "sms"
         )
         val pkgLower = packageName.lowercase(Locale.ROOT)
-        val combined = normalizeForMatch("$title $text")
+        val combined = normalizeForMatch(prepareForParsing("$title $text"))
         val hasCurrency = combined.contains("ر.س") || combined.contains("ريال") || combined.contains("sar") ||
             Regex("""(?<![\p{L}])رس(?![\p{L}])""").containsMatchIn(combined)
         val hasTxWord = listOf(

@@ -35,17 +35,20 @@ class BankNotificationListenerService : NotificationListenerService() {
         ).joinToString("\n")
         val postedAt = sbn.postTime.takeIf { it > 0 } ?: System.currentTimeMillis()
 
-        // SMS apps group several messages into one inbox-style notification: handle each line.
+        // SMS apps group several messages into one inbox-style notification, one message per line.
+        // Some bank apps instead spread ONE message over several lines ("شراء PoS" / "بـSAR 18" / "من ...").
         val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
             ?.map { it.toString().trim() }
             ?.filter { it.isNotBlank() }
             .orEmpty()
-        val bodies = if (lines.size > 1) {
-            lines
-        } else {
-            val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
-            val text = bigText ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-            listOfNotNull(text?.trim()?.takeIf { it.isNotBlank() } ?: lines.firstOrNull())
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
+        val bodies = when {
+            lines.size > 1 && lines.count { BankMessageParser.containsAmount(it) } >= 2 -> lines
+            lines.size > 1 -> listOf(lines.joinToString("\n"))
+            !bigText.isNullOrBlank() -> listOf(bigText)
+            !text.isNullOrBlank() -> listOf(text)
+            else -> lines
         }
 
         val candidates = bodies.filter { BankMessageParser.isLikelyBankNotification(pkg, title, it) }

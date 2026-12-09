@@ -58,6 +58,7 @@ class MizanRepository(
 
         /** Same amount and merchant within this window (e.g. bank app + SMS) is one transaction. */
         const val NEAR_DUPLICATE_WINDOW_MILLIS = 5 * 60 * 1000L
+        const val UNKNOWN_MERCHANT_DUPLICATE_WINDOW_MILLIS = 2 * 60_000L
 
         const val SOURCE_NOTIFICATION = "NOTIFICATION"
     }
@@ -362,8 +363,10 @@ class MizanRepository(
             if (kotlin.math.abs(otherAt - postedAtMillis) > NEAR_DUPLICATE_WINDOW_MILLIS) return false
             if (otherBody != null && BankMessageParser.normalizeForMatch(otherBody).trim() == normalizedBody) return true
             val otherKey = BankMessageParser.merchantKey(otherMerchant)
-            // A generic merchant on either side means we can't tell two alerts apart: treat as one.
-            return merchantKey.isBlank() || otherKey.isBlank() || otherKey == merchantKey
+            if (merchantKey.isNotBlank() && otherKey.isNotBlank()) return otherKey == merchantKey
+            // One side has no merchant name (e.g. the SMS and the bank app worded it differently):
+            // only treat it as the same purchase when the two alerts arrived almost together.
+            return kotlin.math.abs(otherAt - postedAtMillis) <= UNKNOWN_MERCHANT_DUPLICATE_WINDOW_MILLIS
         }
         if (dao.getNotificationExpensesSince(nearSince).any {
                 sameTransaction(it.amount, it.merchant, it.rawMessage, it.timestampMillis)
