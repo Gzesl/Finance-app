@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">مصاريف</string>
-    <string name="notification_listener_label">مصاريف — محلل إشعارات البنك المحلي</string>
     <string name="channel_daily_summary_name">ملخص الصرف اليومي</string>
     <string name="channel_daily_summary_desc">إشعارات الحد اليومي الآمن وتنبيهات تجاوز الصرف</string>
     <string name="channel_bills_name">تذكير الالتزامات والفواتير</string>

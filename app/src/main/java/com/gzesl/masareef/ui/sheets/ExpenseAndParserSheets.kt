@@ -270,7 +270,7 @@ fun BankSmsParserSheet(
             }
 
             Text(
-                text = "يعمل التحليل محلياً على جهازك بالكامل دون إرسال أي بيانات للخارج. الصق رسالة أو إشعار البنك لاستخراج المبلغ والمتجر تلقائياً.",
+                text = "يعمل التحليل محلياً على جهازك بالكامل دون إرسال أي بيانات للخارج. الصق رسالة البنك لاستخراج المبلغ والمتجر تلقائياً.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
@@ -278,7 +278,7 @@ fun BankSmsParserSheet(
             OutlinedTextField(
                 value = rawText,
                 onValueChange = { rawText = it },
-                label = { Text("نص رسالة البنك أو الإشعار") },
+                label = { Text("نص رسالة البنك") },
                 placeholder = { Text("مثال: شراء بمبلغ 45.00 ر.س من بنده عبر بطاقة...") },
                 minLines = 3,
                 maxLines = 5,

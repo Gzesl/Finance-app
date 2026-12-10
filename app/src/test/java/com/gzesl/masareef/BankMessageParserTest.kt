@@ -70,7 +70,7 @@ class BankMessageParserTest {
     @Test
     fun `balance figures are not mistaken for the amount`() {
         assertEquals(45.0, BankMessageParser.parse("شراء 45.00 ر.س من بنده الرصيد 1,250.00 ر.س")!!.amount, 0.001)
-        assertEquals(30.0, BankMessageParser.parse("الرصيد: 900.00 ر.س\nمبلغ: 30 ر.س لدى كودو")!!.amount, 0.001)
+        assertEquals(30.0, BankMessageParser.parse("شراء\nالرصيد: 900.00 ر.س\nمبلغ: 30 ر.س لدى كودو")!!.amount, 0.001)
     }
 
     @Test
@@ -179,6 +179,53 @@ class BankMessageParserTest {
             "شراء PoS\nبـSAR 18.50\nلدى:Yazeed re\nإذا لم تقم بهذه العملية اتصل بنا لرفضها"
         ).forEach { msg -> assertFalse(msg, BankMessageParser.isDeclinedOrFailed(msg)) }
         assertTrue(BankMessageParser.isDeclinedOrFailed("شراء PoS مرفوضة\nبـSAR 18\nمن THAMER BR"))
-        assertTrue(BankMessageParser.isLikelyBankNotification("com.alrajhiretailapp", "شراء PoS", "بـSAR 18\nمن THAMER BR"))
+    }
+
+    @Test
+    fun `promotional SMS are not purchases`() {
+        listOf(
+            "خصم 30% على جميع المنتجات حتى 200 ريال! تسوق الآن",
+            "عروض نهاية الأسبوع: وفر 50 ر.س عند الشراء بـ 300 ر.س",
+            "استخدم كوبون SAVE لتحصل على تخفيض 25 ريال",
+            "نون: كود NOON10 يوفر لك 10 ريال على طلبك القادم",
+            "Big SALE! Save SAR 100 on electronics",
+            "Exclusive offer: SAR 20 off your next order"
+        ).forEach { msg -> assertEquals(msg, IgnoreReason.PROMO, ignoredReason(msg)) }
+    }
+
+    @Test
+    fun `payment reminders are not purchases`() {
+        listOf(
+            "تذكير: موعد سداد فاتورة الكهرباء بمبلغ 320 ر.س بتاريخ 15/12",
+            "المبلغ المستحق على بطاقتك الائتمانية 1,250 ريال، يرجى السداد قبل 20/12",
+            "Reminder: your card payment of SAR 900 is due on 20/12"
+        ).forEach { msg -> assertEquals(msg, IgnoreReason.REMINDER, ignoredReason(msg)) }
+    }
+
+    @Test
+    fun `messages without a completed spend are ignored`() {
+        listOf(
+            "تم إصدار بطاقتك الجديدة برسوم SAR 50",
+            "تم تحديث بياناتك. مبلغ الحد اليومي SAR 5000"
+        ).forEach { msg -> assertEquals(msg, IgnoreReason.NOT_PURCHASE, ignoredReason(msg)) }
+    }
+
+    @Test
+    fun `debit wording is not mistaken for a discount ad`() {
+        listOf(
+            "تم خصم مبلغ SAR 45 من حسابك لدى Panda",
+            "شراء عبر نقاط البيع بمبلغ 60 ر.س لدى نون",
+            "سداد فاتورة STC بمبلغ 230 ر.س تم بنجاح",
+            "حوالة صادرة بمبلغ 500 ر.س إلى محمد",
+            "سحب نقدي SAR 300 من صراف"
+        ).forEach { msg -> assertTrue(msg, BankMessageParser.parse(msg)?.isExpenseTransaction == true) }
+    }
+
+    @Test
+    fun `SMS from a personal mobile number is not trusted`() {
+        val sms = "شراء PoS\nبـSAR 18\nمن THAMER BR"
+        assertEquals(IgnoreReason.UNTRUSTED_SENDER, (BankMessageParser.analyze(sms, sender = "+966501234567") as BankAlertAnalysis.Ignored).reason)
+        assertTrue(BankMessageParser.analyze(sms, sender = "AlRajhiBank") is BankAlertAnalysis.Parsed)
+        assertTrue(BankMessageParser.analyze(sms, sender = "88123") is BankAlertAnalysis.Parsed)
     }
 }

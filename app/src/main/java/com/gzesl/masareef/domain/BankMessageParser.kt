@@ -17,6 +17,10 @@ enum class IgnoreReason(val arabicLabel: String) {
     EMPTY("الرسالة فارغة"),
     OTP("رسالة رمز تحقق وليست عملية مالية"),
     DECLINED("عملية مرفوضة أو فاشلة أو مسترجعة، لا تُحتسب كمصروف"),
+    PROMO("رسالة دعائية أو عرض خصم، وليست عملية شراء"),
+    REMINDER("تذكير بموعد سداد أو مبلغ مستحق، وليست عملية شراء"),
+    NOT_PURCHASE("لا تحتوي الرسالة على عملية شراء أو خصم مكتملة"),
+    UNTRUSTED_SENDER("الرسالة من رقم جوال عادي وليست من جهة بنكية"),
     NO_AMOUNT("لم يتم العثور على مبلغ مالي صالح في النص")
 }
 
@@ -40,7 +44,8 @@ object BankMessageParser {
 
     private val depositKeywords = listOf(
         "حواله وارده", "ايداع", "راتب", "تم ايداع", "استلام حواله", "اضافه الي حسابك",
-        "credit:", "credited", "salary", "incoming transfer", "deposit"
+        "credit:", "credited", "salary", "incoming transfer", "deposit", "تحويل وارد", "حواله وارد",
+        "received", "استرداد نقدي", "cashback"
     )
 
     /** Keywords that mean the transaction did not go through or was undone (normalized form). */
@@ -139,16 +144,26 @@ object BankMessageParser {
         return declinedKeywords.any { normalized.contains(it) }
     }
 
+    /**
+     * Decides whether a bank message is a completed purchase/debit and, if so, extracts it.
+     * [sender] is the SMS sender address; when given, ordinary phone numbers are rejected.
+     */
     fun analyze(
         rawInput: String,
-        learnedRules: Map<String, ExpenseCategory> = emptyMap()
+        learnedRules: Map<String, ExpenseCategory> = emptyMap(),
+        sender: String? = null
     ): BankAlertAnalysis {
         val text = prepareForParsing(rawInput).trim()
         if (text.isBlank()) return BankAlertAnalysis.Ignored(IgnoreReason.EMPTY)
+        if (sender != null && !isTrustedSmsSender(sender)) {
+            return BankAlertAnalysis.Ignored(IgnoreReason.UNTRUSTED_SENDER)
+        }
 
         val match = normalizeForMatch(text)
         if (otpKeywords.any { match.contains(it) }) return BankAlertAnalysis.Ignored(IgnoreReason.OTP)
         if (isDeclinedOrFailed(text)) return BankAlertAnalysis.Ignored(IgnoreReason.DECLINED)
+        if (isReminder(text)) return BankAlertAnalysis.Ignored(IgnoreReason.REMINDER)
+        if (isPromotional(text)) return BankAlertAnalysis.Ignored(IgnoreReason.PROMO)
 
         val amount = extractAmount(text) ?: return BankAlertAnalysis.Ignored(IgnoreReason.NO_AMOUNT)
 
@@ -162,6 +177,9 @@ object BankMessageParser {
 
         val isDeposit = depositKeywords.any { match.contains(it) } &&
             !match.contains("صادره") && !match.contains("شراء") && !match.contains("خصم")
+        if (!isDeposit && !hasPurchaseIndicator(text)) {
+            return BankAlertAnalysis.Ignored(IgnoreReason.NOT_PURCHASE)
+        }
 
         return BankAlertAnalysis.Parsed(
             ParsedBankAlert(
@@ -172,6 +190,74 @@ object BankMessageParser {
                 rawText = rawInput.trim()
             )
         )
+    }
+
+    private fun tokensOf(normalized: String): Set<String> =
+        normalized.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }.toSet()
+
+    private fun hasWord(normalized: String, tokens: Set<String>, word: String): Boolean =
+        if (word.contains(' ')) normalized.contains(word) else word in tokens || "ال$word" in tokens
+
+    /** Wording that means money actually left the account (normalized form). */
+    private val purchaseIndicators = listOf(
+        "شراء", "مشتريات", "pos", "نقاط البيع", "purchase", "spent", "debit", "debited", "مدين",
+        "تم خصم", "خصم من", "خصم مبلغ", "سحب", "withdrawal", "withdrawn", "دفع", "مدفوعات",
+        "payment", "paid", "سداد", "sadad", "حواله صادره", "حواله محليه", "حواله دوليه", "تحويل",
+        "transfer"
+    )
+
+    /** True when the message describes a completed purchase, payment, withdrawal or outgoing transfer. */
+    fun hasPurchaseIndicator(text: String): Boolean {
+        val normalized = normalizeForMatch(prepareForParsing(text))
+        val tokens = tokensOf(normalized)
+        return purchaseIndicators.any { kw ->
+            // Short Latin words ("pos") must be whole words; Arabic stems may carry suffixes ("دفعت").
+            if (kw.length <= 3 && kw.all { it in 'a'..'z' }) hasWord(normalized, tokens, kw)
+            else normalized.contains(kw)
+        } || tokens.any { it.startsWith("بشراء") || it.startsWith("للشراء") }
+    }
+
+    private val reminderWords = listOf(
+        "تذكير", "بالسداد", "موعد السداد", "موعد سداد", "تاريخ الاستحقاق", "استحقاق", "مستحق", "مستحقه",
+        "يرجي السداد", "الرجاء السداد", "reminder", "due", "due date", "overdue", "pay before"
+    )
+
+    /** Payment reminders and "amount due" notices: money has not been spent yet. */
+    fun isReminder(text: String): Boolean {
+        val normalized = normalizeForMatch(prepareForParsing(text))
+        val tokens = tokensOf(normalized)
+        return reminderWords.any { hasWord(normalized, tokens, it) }
+    }
+
+    /** Debit wording such as "تم خصم مبلغ" uses the same word as a "discount" ad. */
+    private val debitPhrases = Regex("""(?:تم\s+خصم|بخصم\s+مبلغ|خصم\s+مبلغ|خصم\s+من)""")
+    private val promoWords = listOf(
+        "عرض", "عروض", "تخفيض", "تخفيضات", "كوبون", "كوبونات", "خصم", "خصومات", "تنزيلات",
+        "offer", "offers", "sale", "promo", "promotion", "discount", "coupon", "deal", "deals"
+    )
+    /** Words that suggest an ad, but also appear in genuine purchase messages (e.g. a purchase at Noon). */
+    private val weakPromoWords = listOf("نون", "noon", "كود", "code")
+
+    /** Ads and discount offers ("خصم 30%", "عروض", "كوبون", "sale"...). */
+    fun isPromotional(text: String): Boolean {
+        val prepared = prepareForParsing(text)
+        if (prepared.contains('%') || prepared.contains('٪')) return true
+        val normalized = debitPhrases.replace(normalizeForMatch(prepared), " ")
+        val tokens = tokensOf(normalized)
+        if (promoWords.any { hasWord(normalized, tokens, it) }) return true
+        return weakPromoWords.any { hasWord(normalized, tokens, it) } && !hasPurchaseIndicator(text)
+    }
+
+    /**
+     * Banks send SMS from a name ("AlRajhiBank") or a short code; an ordinary mobile number is a
+     * person, not a bank, so its messages are never recorded. A blank sender is not judged.
+     */
+    fun isTrustedSmsSender(sender: String): Boolean {
+        val s = sender.trim()
+        if (s.isEmpty()) return true
+        if (s.any { it.isLetter() }) return true
+        val digits = s.filter { it.isDigit() }
+        return digits.length in 1..6
     }
 
     /** Returns the parsed alert, or null for OTP, declined/failed, or amount-less messages. */
@@ -364,22 +450,5 @@ object BankMessageParser {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("$packageName|$normalized".toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }.take(32)
-    }
-
-    fun isLikelyBankNotification(packageName: String, title: String, text: String): Boolean {
-        val knownPackages = listOf(
-            "alrajhi", "alahli", "snb", "riyad", "alinma", "albilad", "anb", "aljazira", "saib",
-            "stcpay", "stcbank", "urpay", "barq", "d360", "bsf", "sab", "sabb", "tamara", "tabby",
-            "messages", "messaging", "mms", "sms"
-        )
-        val pkgLower = packageName.lowercase(Locale.ROOT)
-        val combined = normalizeForMatch(prepareForParsing("$title $text"))
-        val hasCurrency = combined.contains("ر.س") || combined.contains("ريال") || combined.contains("sar") ||
-            Regex("""(?<![\p{L}])رس(?![\p{L}])""").containsMatchIn(combined)
-        val hasTxWord = listOf(
-            "شراء", "خصم", "حواله", "سداد", "مدفوعات", "دفع", "مشتريات", "نقاط البيع", "مدي",
-            "purchase", "pos", "transfer", "debit", "spent", "payment", "paid"
-        ).any { combined.contains(it) }
-        return (knownPackages.any { pkgLower.contains(it) } || hasTxWord) && hasCurrency
     }
 }

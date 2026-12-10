@@ -26,9 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,7 +66,7 @@ import com.gzesl.masareef.domain.FuelBudgetMode
 import com.gzesl.masareef.ui.components.FuelBudgetForm
 import com.gzesl.masareef.network.ApkUpdateInstaller
 import com.gzesl.masareef.network.UpdateCheckResult
-import com.gzesl.masareef.service.BankNotificationListenerService
+import com.gzesl.masareef.service.BankSmsReceiver
 import com.gzesl.masareef.ui.theme.AmberSecondary
 import com.gzesl.masareef.ui.theme.EmeraldBright
 import com.gzesl.masareef.ui.theme.EmeraldContainer
@@ -117,9 +117,10 @@ fun SettingsScreen(
     var downloadProgress by remember { mutableStateOf(-1f) }
     val isDownloading = downloadProgress != -1f
 
-    var listenerEnabled by remember {
-        mutableStateOf(BankNotificationListenerService.isNotificationAccessEnabled(context))
+    var smsPermitted by remember {
+        mutableStateOf(BankSmsReceiver.hasSmsPermission(context))
     }
+    var smsPermissionDenied by remember { mutableStateOf(false) }
     var notificationsPermitted by remember {
         mutableStateOf(NotificationHelper.canPostNotifications(context))
     }
@@ -127,7 +128,7 @@ fun SettingsScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                listenerEnabled = BankNotificationListenerService.isNotificationAccessEnabled(context)
+                smsPermitted = BankSmsReceiver.hasSmsPermission(context)
                 notificationsPermitted = NotificationHelper.canPostNotifications(context)
             }
         }
@@ -140,6 +141,14 @@ fun SettingsScreen(
     ) { granted ->
         notificationsPermitted = granted
         onShowMessage(if (granted) "تم تفعيل إذن الإشعارات" else "تم رفض إذن الإشعارات")
+    }
+
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        smsPermitted = granted
+        smsPermissionDenied = !granted
+        onShowMessage(if (granted) "تم تفعيل قراءة رسائل البنك" else "لم يتم منح إذن قراءة الرسائل")
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -343,16 +352,16 @@ fun SettingsScreen(
             }
         }
 
-        // Local Notification Listener
+        // Bank SMS reading
         item {
-            SettingsSectionCard(title = "قراءة إشعارات البنك محلياً") {
+            SettingsSectionCard(title = "قراءة رسائل البنك (SMS)") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(Icons.Rounded.Security, contentDescription = null, tint = EmeraldBright, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "معالجة 100% محلية على جهازك — لا يتم إرسال أو مشاركة أي رسائل أو إشعارات خارج الجهاز.",
+                        text = "يقرأ التطبيق رسائل SMS الواردة فقط، ويسجّل عمليات الشراء والخصم المكتملة. يتجاهل الإعلانات والعروض والتذكيرات والعمليات المرفوضة. المعالجة محلية بالكامل على جهازك.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -363,32 +372,56 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Icon(
-                            Icons.Rounded.NotificationsActive,
+                            Icons.Rounded.Sms,
                             contentDescription = null,
-                            tint = if (listenerEnabled) EmeraldBright else TextMuted
+                            tint = if (smsPermitted) EmeraldBright else TextMuted
                         )
                         Text(
-                            text = if (listenerEnabled) "الخدمة مفعلة" else "الخدمة غير مفعلة (اختياري)",
+                            text = if (smsPermitted) "قراءة الرسائل مفعّلة" else "قراءة الرسائل غير مفعّلة",
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (listenerEnabled) EmeraldBright else TextSecondary
+                            color = if (smsPermitted) EmeraldBright else TextSecondary
                         )
                     }
+                    if (!smsPermitted) {
+                        Button(
+                            onClick = { smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS) },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                            modifier = Modifier.testTag("allow_sms_button")
+                        ) {
+                            Text("السماح")
+                        }
+                    }
+                }
+
+                if (!smsPermitted && smsPermissionDenied) {
+                    Text(
+                        text = "إذا لم تظهر نافذة الإذن أو كان الإذن «مقيّداً»: افتح معلومات التطبيق، ثم القائمة ⋮ واختر «السماح بالإعدادات المقيدة»، ثم الأذونات ← الرسائل القصيرة ← سماح.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AmberSecondary
+                    )
                     OutlinedButton(
                         onClick = {
-                            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                            val intent = Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null)
+                            )
                             runCatching { context.startActivity(intent) }
                         },
                         border = BorderStroke(1.dp, ObsidianOutline)
                     ) {
-                        Text("إعدادات النظام")
+                        Text("معلومات التطبيق")
                     }
                 }
 
                 SettingsSwitchRow(
-                    title = "حفظ الإشعارات الملتقطة تلقائياً",
-                    subtitle = "عند الإيقاف، ستظهر لك للمراجعة والاعتماد في الرئيسية",
+                    title = "حفظ عمليات الشراء من الرسائل تلقائياً",
+                    subtitle = "عند الإيقاف، تظهر لك للمراجعة والاعتماد في الرئيسية",
                     checked = uiState.settings.autoSaveParsedNotifications,
                     onCheckedChange = {
                         onUpdateAlertSettings(

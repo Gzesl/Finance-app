@@ -60,7 +60,10 @@ class MizanRepository(
         const val NEAR_DUPLICATE_WINDOW_MILLIS = 5 * 60 * 1000L
         const val UNKNOWN_MERCHANT_DUPLICATE_WINDOW_MILLIS = 2 * 60_000L
 
+        /** Stored source of automatically captured bank SMS (kept as-is for existing data). */
         const val SOURCE_NOTIFICATION = "NOTIFICATION"
+        /** Prefix of [ExpenseEntity.sourcePackage] for expenses captured from an SMS; the sender follows. */
+        const val SMS_SOURCE_PREFIX = "sms:"
     }
 
     private val seedMutex = Mutex()
@@ -291,14 +294,15 @@ class MizanRepository(
         title: String,
         body: String,
         extraText: String = "",
-        postedAtMillis: Long = System.currentTimeMillis()
+        postedAtMillis: Long = System.currentTimeMillis(),
+        sender: String? = null
     ): AlertIngestResult {
         // Declined / failed wording can sit in the title or sub-text, not only in the body.
         if (BankMessageParser.isDeclinedOrFailed("$title\n$body\n$extraText")) {
             return AlertIngestResult.Ignored(IgnoreReason.DECLINED)
         }
         val messageText = listOf(title, body).filter { it.isNotBlank() }.joinToString("\n")
-        val parsed = when (val analysis = BankMessageParser.analyze(messageText, learnedRules())) {
+        val parsed = when (val analysis = BankMessageParser.analyze(messageText, learnedRules(), sender)) {
             is BankAlertAnalysis.Ignored -> return AlertIngestResult.Ignored(analysis.reason)
             is BankAlertAnalysis.Parsed -> analysis.alert
         }
@@ -344,6 +348,19 @@ class MizanRepository(
         }
     }
 
+    /** Records an incoming SMS if, and only if, it is a completed purchase or debit. */
+    suspend fun recordIncomingSms(
+        sender: String,
+        body: String,
+        receivedAtMillis: Long = System.currentTimeMillis()
+    ): AlertIngestResult = recordIncomingBankAlert(
+        packageName = SMS_SOURCE_PREFIX + sender.trim(),
+        title = "",
+        body = body,
+        postedAtMillis = receivedAtMillis,
+        sender = sender
+    )
+
     private suspend fun isDuplicateAlert(
         key: String,
         amount: Double,
@@ -386,19 +403,25 @@ class MizanRepository(
         var removed = dao.deleteDuplicateNotificationExpenses()
         dao.getAllNotificationExpensesOnce().forEach { expense ->
             val text = listOfNotNull(expense.notificationTitle, expense.rawMessage).joinToString("\n")
-            if (text.isNotBlank() && BankMessageParser.isDeclinedOrFailed(text)) {
+            if (text.isNotBlank() && isNotASpend(text)) {
                 dao.deleteExpenseById(expense.id)
                 removed++
             }
         }
         dao.dismissDuplicatePendingAlerts()
         dao.getPendingAlertsOnce().forEach { alert ->
-            if (BankMessageParser.isDeclinedOrFailed("${alert.title}\n${alert.rawText}")) {
+            if (isNotASpend("${alert.title}\n${alert.rawText}")) {
                 dao.updatePendingAlertStatus(alert.id, "DECLINED")
             }
         }
         return removed
     }
+
+    /** Declined/failed messages, ads and payment reminders captured by older versions. */
+    private fun isNotASpend(text: String): Boolean =
+        BankMessageParser.isDeclinedOrFailed(text) ||
+            BankMessageParser.isPromotional(text) ||
+            BankMessageParser.isReminder(text)
 
     suspend fun acceptPendingAlert(alert: PendingAlertEntity, categoryOverride: ExpenseCategory? = null) {
         val category = categoryOverride ?: ExpenseCategory.fromNameOrLabel(alert.suggestedCategory)

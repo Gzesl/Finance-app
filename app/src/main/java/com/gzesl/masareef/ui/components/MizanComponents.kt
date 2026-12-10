@@ -584,7 +584,7 @@ fun ExpenseRowCard(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = if (expense.source == "NOTIFICATION") "إشعار ›" else "رسالة ›",
+                                text = if (expense.source == "NOTIFICATION" && expense.sourcePackage?.startsWith("sms:") != true) "إشعار ›" else "رسالة ›",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SkyTertiary,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -660,7 +660,7 @@ fun PendingBankAlertBanner(
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "تم التقاط إشعار بنكي محلياً",
+                    text = "تم التقاط رسالة بنكية",
                     style = MaterialTheme.typography.titleSmall,
                     color = SkyTertiary
                 )

@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gzesl.masareef.data.model.ExpenseCategory
 import com.gzesl.masareef.data.model.ExpenseEntity
+import com.gzesl.masareef.data.repository.MizanRepository
 import com.gzesl.masareef.domain.BankMessageParser
 import com.gzesl.masareef.domain.PaydayCycleEngine
 import com.gzesl.masareef.ui.theme.EmeraldPrimary
@@ -90,12 +91,14 @@ fun ExpenseDetailSheet(
     val dateText = remember(expense.timestampMillis) {
         SimpleDateFormat("EEEE d MMMM yyyy • hh:mm a", Locale("ar")).format(Date(expense.timestampMillis))
     }
+    val isSms = expense.sourcePackage?.startsWith(MizanRepository.SMS_SOURCE_PREFIX) == true
     val sourceLabel = when (expense.source) {
-        "NOTIFICATION" -> "إشعار بنكي تلقائي"
+        "NOTIFICATION" -> if (isSms) "رسالة SMS بنكية" else "إشعار بنكي تلقائي"
         "SMS_PASTE" -> "رسالة ملصقة"
         else -> "إدخال يدوي"
     }
-    val appLabel = remember(expense.sourcePackage) { appLabelFor(context, expense.sourcePackage) }
+    val smsSender = if (isSms) expense.sourcePackage?.removePrefix(MizanRepository.SMS_SOURCE_PREFIX) else null
+    val appLabel = remember(expense.sourcePackage) { if (isSms) null else appLabelFor(context, expense.sourcePackage) }
     val hasMessage = !expense.rawMessage.isNullOrBlank()
 
     ModalBottomSheet(
@@ -139,6 +142,7 @@ fun ExpenseDetailSheet(
 
             DetailRow("المصدر", sourceLabel)
             if (!expense.notificationTitle.isNullOrBlank()) DetailRow("عنوان الإشعار", expense.notificationTitle)
+            if (!smsSender.isNullOrBlank()) DetailRow("المرسل", smsSender)
             if (appLabel != null) DetailRow("التطبيق", appLabel)
             if (expense.note.isNotBlank()) DetailRow("ملاحظة", expense.note)
 
@@ -180,7 +184,7 @@ fun ExpenseDetailSheet(
                     Icon(Icons.Rounded.Sms, contentDescription = null, tint = SkyTertiary, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "محتوى الرسالة الأصلية",
+                        text = "نص الرسالة الأصلية",
                         style = MaterialTheme.typography.titleSmall,
                         color = TextPrimary,
                         modifier = Modifier.weight(1f)

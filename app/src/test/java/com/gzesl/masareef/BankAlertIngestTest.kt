@@ -177,4 +177,48 @@ class BankAlertIngestTest {
     fun `new installs record bank notifications automatically`() {
         assertTrue(com.gzesl.masareef.data.model.BudgetSettingsEntity().autoSaveParsedNotifications)
     }
+
+    @Test
+    fun `bank SMS purchase is recorded with sender and full message`() = runBlocking {
+        val body = "شراء PoS\nبـSAR 18.50\nمن THAMER BR\nمدى-ابل باي *1234"
+        val result = repo.recordIncomingSms("AlRajhiBank", body, t0)
+        assertTrue(result is AlertIngestResult.Recorded)
+        val saved = expenses().single()
+        assertEquals(18.5, saved.amount, 0.001)
+        assertEquals("sms:AlRajhiBank", saved.sourcePackage)
+        assertEquals(body, saved.rawMessage)
+        // The same SMS delivered again is not counted twice.
+        assertEquals(AlertIngestResult.Duplicate, repo.recordIncomingSms("AlRajhiBank", body, t0 + 30_000))
+        assertEquals(1, expenses().size)
+    }
+
+    @Test
+    fun `ads, reminders and personal numbers are never recorded`() = runBlocking {
+        val results = listOf(
+            repo.recordIncomingSms("Noon", "خصم 30% على كل الطلبات فوق 100 ريال", t0),
+            repo.recordIncomingSms("SEC", "تذكير: موعد سداد فاتورة الكهرباء 320 ر.س", t0),
+            repo.recordIncomingSms("+966501234567", "شراء PoS\nبـSAR 18\nمن THAMER BR", t0),
+            repo.recordIncomingSms("AlRajhiBank", "شراء PoS مرفوضة\nبـSAR 18\nمن THAMER BR", t0)
+        )
+        assertEquals(
+            listOf(IgnoreReason.PROMO, IgnoreReason.REMINDER, IgnoreReason.UNTRUSTED_SENDER, IgnoreReason.DECLINED),
+            results.map { (it as AlertIngestResult.Ignored).reason }
+        )
+        assertTrue(expenses().isEmpty())
+    }
+
+    @Test
+    fun `clean-up removes ads recorded by older versions`() = runBlocking {
+        val dao = db.mizanDao()
+        dao.insertExpense(
+            ExpenseEntity(
+                amount = 100.0, category = ExpenseCategory.SHOPPING.name, merchant = "Noon",
+                cycleKey = "2026-11-25", timestampMillis = t0, source = "NOTIFICATION",
+                rawMessage = "عروض الجمعة البيضاء: وفر 100 ريال"
+            )
+        )
+        repo.recordIncomingSms("AlRajhiBank", "شراء PoS\nبـSAR 18\nمن THAMER BR", t0)
+        repo.cleanUpNotificationEntries()
+        assertEquals(listOf("Thamer Br"), expenses().map { it.merchant })
+    }
 }

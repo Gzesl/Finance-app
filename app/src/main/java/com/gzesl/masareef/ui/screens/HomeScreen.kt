@@ -393,7 +393,7 @@ fun HomeScreen(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "اختر أي تصنيف من الأعلى لتسجيل مصروفك فوراً أو الصق إشعار البنك.",
+                            text = "اختر أي تصنيف من الأعلى لتسجيل مصروفك فوراً أو الصق رسالة البنك.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary,
                             textAlign = TextAlign.Center
