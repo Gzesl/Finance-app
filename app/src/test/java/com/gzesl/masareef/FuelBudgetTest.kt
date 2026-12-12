@@ -28,7 +28,12 @@ class FuelBudgetTest {
         timestampMillis = ts
     )
 
-    private fun summarize(expenses: List<ExpenseEntity>, budget: Double, mode: FuelBudgetMode) =
+    private fun summarize(
+        expenses: List<ExpenseEntity>,
+        budget: Double,
+        mode: FuelBudgetMode,
+        extraIncome: Double = 0.0
+    ) =
         PaydayCycleEngine.calculateBudgetSummary(
             cycle = cycle,
             salary = 2000.0,
@@ -38,7 +43,8 @@ class FuelBudgetTest {
             expensesInCycle = expenses,
             nowMillis = now,
             fuelMonthlyBudget = budget,
-            fuelBudgetMode = mode
+            fuelBudgetMode = mode,
+            extraIncome = extraIncome
         )
 
     @Test
@@ -121,5 +127,28 @@ class FuelBudgetTest {
     fun `unknown stored mode falls back to tracking`() {
         assertEquals(FuelBudgetMode.TRACK, FuelBudgetMode.fromName("SOMETHING"))
         assertEquals(FuelBudgetMode.RESERVE, FuelBudgetMode.fromName("RESERVE"))
+    }
+
+    @Test
+    fun `added funds raise the free balance and daily limits without touching spending totals`() {
+        val expenses = listOf(
+            expense(60.0, ExpenseCategory.FUEL_CAR, at(2), 1),
+            expense(100.0, ExpenseCategory.GROCERIES, at(6), 2)
+        )
+        val before = summarize(expenses, 100.0, FuelBudgetMode.RESERVE)
+        val after = summarize(expenses, 100.0, FuelBudgetMode.RESERVE, extraIncome = 190.0)
+
+        assertEquals(190.0, after.extraIncomeInCycle, 0.01)
+        assertEquals(before.remainingSpendableBalance + 190.0, after.remainingSpendableBalance, 0.01)
+        assertEquals(before.safeDailySpend + 190.0 / cycle.remainingDays, after.safeDailySpend, 0.01)
+        assertEquals(before.todayRemainingSafe + 190.0 / cycle.remainingDays, after.todayRemainingSafe, 0.01)
+        // Spending figures are exactly the same.
+        assertEquals(before.totalExpensesInCycle, after.totalExpensesInCycle, 0.001)
+        assertEquals(before.expensesChargedToBalance, after.expensesChargedToBalance, 0.001)
+        assertEquals(before.todayExpenses, after.todayExpenses, 0.001)
+        assertEquals(before.fuel.spent, after.fuel.spent, 0.001)
+        assertEquals(before.fuel.remaining, after.fuel.remaining, 0.001)
+        // A negative value can never shrink the balance.
+        assertEquals(0.0, summarize(expenses, 100.0, FuelBudgetMode.RESERVE, extraIncome = -50.0).extraIncomeInCycle, 0.001)
     }
 }

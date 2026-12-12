@@ -47,7 +47,8 @@ class DailySpendSummaryWorker(
             debts = debts,
             expensesInCycle = expenses,
             fuelMonthlyBudget = settings.fuelMonthlyBudget,
-            fuelBudgetMode = FuelBudgetMode.fromName(settings.fuelBudgetMode)
+            fuelBudgetMode = FuelBudgetMode.fromName(settings.fuelBudgetMode),
+            extraIncome = repo.totalIncomeForCycle(cycle.cycleKey)
         )
         val fuel = summary.fuel
         val fuelNote = when {

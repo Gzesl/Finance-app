@@ -25,6 +25,8 @@ data class PaydayCycleInfo(
 data class BudgetSummary(
     val cycle: PaydayCycleInfo,
     val salary: Double,
+    /** Money received this cycle on top of the salary ("جاتني فلوس"). */
+    val extraIncomeInCycle: Double = 0.0,
     val totalFixedObligations: Double,
     val paidFixedObligations: Double,
     val unpaidFixedObligations: Double,
@@ -144,7 +146,8 @@ object PaydayCycleEngine {
         expensesInCycle: List<ExpenseEntity>,
         nowMillis: Long = System.currentTimeMillis(),
         fuelMonthlyBudget: Double = 0.0,
-        fuelBudgetMode: FuelBudgetMode = FuelBudgetMode.TRACK
+        fuelBudgetMode: FuelBudgetMode = FuelBudgetMode.TRACK,
+        extraIncome: Double = 0.0
     ): BudgetSummary {
         val statusMap = statuses.associateBy { it.obligationId }
 
@@ -193,7 +196,9 @@ object PaydayCycleEngine {
         }
         val todayExpenses = todayOther + todayFuelCharged
 
-        val spendablePool = salary - totalFixed - activeDebtInstallments - fuelReserved
+        // Funds received during the cycle add to the free balance only; expenses stay untouched.
+        val addedFunds = extraIncome.coerceAtLeast(0.0)
+        val spendablePool = salary + addedFunds - totalFixed - activeDebtInstallments - fuelReserved
         val remainingSpendable = spendablePool - chargedExpenses
         val safeDaily = (remainingSpendable / cycle.remainingDays.coerceAtLeast(1)).coerceAtLeast(0.0)
         val todayRemaining = safeDaily - todayExpenses
@@ -201,6 +206,7 @@ object PaydayCycleEngine {
         return BudgetSummary(
             cycle = cycle,
             salary = salary,
+            extraIncomeInCycle = addedFunds,
             totalFixedObligations = totalFixed,
             paidFixedObligations = paidFixed,
             unpaidFixedObligations = unpaidFixed,

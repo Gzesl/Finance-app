@@ -208,7 +208,10 @@ fun MizanApp(
                                 onChangeExpenseCategory = viewModel::updateExpenseCategory,
                                 onAcceptPendingAlert = { viewModel.acceptPendingAlert(it) },
                                 onDismissPendingAlert = viewModel::dismissPendingAlert,
-                                onSaveFuelBudget = viewModel::updateFuelBudget
+                                onSaveFuelBudget = viewModel::updateFuelBudget,
+                                onAddIncome = viewModel::addIncome,
+                                onUpdateIncome = viewModel::updateIncome,
+                                onDeleteIncome = viewModel::deleteIncome
                             )
                         }
 

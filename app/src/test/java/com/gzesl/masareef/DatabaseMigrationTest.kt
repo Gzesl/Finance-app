@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.gzesl.masareef.data.local.MizanDatabase
+import com.gzesl.masareef.data.model.CycleIncomeEntity
 import com.gzesl.masareef.data.model.MerchantCategoryRuleEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -39,6 +40,7 @@ class DatabaseMigrationTest {
             db.execSQL("DROP INDEX `index_pending_alerts_notificationKey`")
             db.execSQL("ALTER TABLE `pending_alerts` DROP COLUMN `notificationKey`")
             db.execSQL("DROP TABLE `merchant_category_rules`")
+            db.execSQL("DROP TABLE `cycle_incomes`")
             db.execSQL("ALTER TABLE `budget_settings` DROP COLUMN `fuelMonthlyBudget`")
             db.execSQL("ALTER TABLE `budget_settings` DROP COLUMN `fuelBudgetMode`")
             db.execSQL("INSERT INTO budget_settings (id, monthlySalary, bankName, paydayDay, dailyAlertEnabled, billReminderEnabled, autoUpdateCheckEnabled, autoSaveParsedNotifications, githubRepoSlug) VALUES (1, 5000.0, '', 25, 1, 1, 1, 0, '')")
@@ -66,6 +68,10 @@ class DatabaseMigrationTest {
             assertEquals("TRACK", settings.fuelBudgetMode)
             // v4 turns on automatic recording of bank notifications.
             assertTrue(settings.autoSaveParsedNotifications)
+            // v5 adds the table for funds received during a cycle.
+            assertTrue(dao.getAllIncomesOnce().isEmpty())
+            dao.insertIncome(CycleIncomeEntity(amount = 200.0, note = "هدية", cycleKey = "2026-11-25"))
+            assertEquals(200.0, dao.getIncomesForCycleOnce("2026-11-25").single().amount, 0.01)
         } finally {
             migrated.close()
             context.deleteDatabase(name)

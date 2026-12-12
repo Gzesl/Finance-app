@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.gzesl.masareef.data.model.BudgetSettingsEntity
+import com.gzesl.masareef.data.model.CycleIncomeEntity
 import com.gzesl.masareef.data.model.CycleSalaryOverrideEntity
 import com.gzesl.masareef.data.model.DebtEntity
 import com.gzesl.masareef.data.model.DebtPaymentEntity
@@ -122,6 +123,34 @@ interface MizanDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDebtPayments(payments: List<DebtPaymentEntity>)
+
+    // Incoming funds
+    @Query("SELECT * FROM cycle_incomes WHERE cycleKey = :cycleKey ORDER BY timestampMillis DESC")
+    fun observeIncomesForCycle(cycleKey: String): Flow<List<CycleIncomeEntity>>
+
+    @Query("SELECT * FROM cycle_incomes WHERE cycleKey = :cycleKey")
+    suspend fun getIncomesForCycleOnce(cycleKey: String): List<CycleIncomeEntity>
+
+    @Query("SELECT * FROM cycle_incomes ORDER BY timestampMillis DESC")
+    suspend fun getAllIncomesOnce(): List<CycleIncomeEntity>
+
+    @Insert
+    suspend fun insertIncome(income: CycleIncomeEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertIncomes(incomes: List<CycleIncomeEntity>)
+
+    @Update
+    suspend fun updateIncome(income: CycleIncomeEntity)
+
+    @Query("SELECT * FROM cycle_incomes WHERE id = :id")
+    suspend fun getIncomeById(id: Long): CycleIncomeEntity?
+
+    @Query("DELETE FROM cycle_incomes WHERE id = :id")
+    suspend fun deleteIncomeById(id: Long)
+
+    @Query("DELETE FROM cycle_incomes")
+    suspend fun clearIncomes()
 
     // Expenses
     @Query("SELECT * FROM expenses WHERE cycleKey = :cycleKey ORDER BY timestampMillis DESC")
@@ -257,9 +286,11 @@ interface MizanDao {
         debts: List<DebtEntity>,
         debtPayments: List<DebtPaymentEntity>,
         expenses: List<ExpenseEntity>,
-        merchantRules: List<MerchantCategoryRuleEntity>
+        merchantRules: List<MerchantCategoryRuleEntity>,
+        incomes: List<CycleIncomeEntity> = emptyList()
     ) {
         clearPendingAlerts()
+        clearIncomes()
         clearExpenses()
         clearDebtPayments()
         clearDebts()
@@ -276,6 +307,7 @@ interface MizanDao {
         if (debtPayments.isNotEmpty()) insertDebtPayments(debtPayments)
         if (expenses.isNotEmpty()) insertExpenses(expenses)
         if (merchantRules.isNotEmpty()) insertMerchantRules(merchantRules)
+        if (incomes.isNotEmpty()) insertIncomes(incomes)
     }
 }
 

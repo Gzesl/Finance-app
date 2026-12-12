@@ -148,6 +148,33 @@ class BankAlertIngestTest {
     }
 
     @Test
+    fun `added funds are stored apart from expenses and survive a backup`() = runBlocking {
+        repo.addExpense(50.0, ExpenseCategory.GROCERIES, "Panda", "", timestampMillis = t0)
+        val id = repo.addIncome(200.0, "هدية", timestampMillis = t0)
+        repo.addIncome(100.0, "تحويل", timestampMillis = t0 + 60_000)
+        val dao = db.mizanDao()
+        val cycleKey = expenses().single().cycleKey
+
+        assertEquals(300.0, repo.totalIncomeForCycle(cycleKey), 0.01)
+        assertEquals(listOf(50.0), expenses().map { it.amount })
+
+        repo.updateIncome(id, 250.0, "هدية — العيد")
+        val edited = dao.getIncomeById(id)!!
+        assertEquals(250.0, edited.amount, 0.01)
+        assertEquals("هدية — العيد", edited.note)
+        assertEquals(cycleKey, edited.cycleKey)
+
+        val json = repo.exportBackupJson()
+        dao.clearIncomes()
+        assertTrue(repo.importBackupJson(json).isSuccess)
+        assertEquals(350.0, repo.totalIncomeForCycle(cycleKey), 0.01)
+
+        repo.deleteIncome(id)
+        assertEquals(100.0, repo.totalIncomeForCycle(cycleKey), 0.01)
+        assertEquals(listOf(50.0), expenses().map { it.amount })
+    }
+
+    @Test
     fun `Al Rajhi PoS notifications are recorded and counted`() = runBlocking {
         repo.recordIncomingBankAlert(bank, "شراء PoS", "بـSAR 18\nمن THAMER BR\nمدى-ابل باي *1234\nفي 08/12/26 09:15", postedAtMillis = t0)
         repo.recordIncomingBankAlert(bank, "شراء PoS", "عبر:*1234;مدى-ابل باي\nبـSAR 18.50\nلدى:Yazeed re\nفي:2026-12-08 13:02", postedAtMillis = t0 + 4 * 3_600_000L)

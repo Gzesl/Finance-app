@@ -334,7 +334,8 @@ fun SalaryWaterfallBar(
     trailingColor: Color = if (summary.remainingSpendableBalance >= 0) EmeraldBright else RoseError,
     trailingTestTag: String = "waterfall_trailing_value"
 ) {
-    val total = summary.salary.coerceAtLeast(1.0)
+    // Funds added during the cycle enlarge the bar, so the free segment grows with them.
+    val total = (summary.salary + summary.extraIncomeInCycle).coerceAtLeast(1.0)
     val fixedFrac = (summary.totalFixedObligations / total).toFloat().coerceIn(0f, 1f)
     val debtFrac = (summary.totalActiveDebtInstallments / total).toFloat().coerceIn(0f, 1f)
     val fuelFrac = (summary.fuel.reservedFromSalary / total).toFloat().coerceIn(0f, 1f)
@@ -351,7 +352,11 @@ fun SalaryWaterfallBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "توزيع الراتب (${PaydayCycleEngine.formatSar(summary.salary)})",
+                text = if (summary.extraIncomeInCycle > 0.0) {
+                    "الراتب + إضافات (${PaydayCycleEngine.formatSar(summary.salary + summary.extraIncomeInCycle)})"
+                } else {
+                    "توزيع الراتب (${PaydayCycleEngine.formatSar(summary.salary)})"
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = TextSecondary,
                 maxLines = 1,

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gzesl.masareef.BuildConfig
 import com.gzesl.masareef.data.model.BudgetSettingsEntity
+import com.gzesl.masareef.data.model.CycleIncomeEntity
 import com.gzesl.masareef.data.model.DebtEntity
 import com.gzesl.masareef.data.model.DebtPaymentEntity
 import com.gzesl.masareef.data.model.ExpenseCategory
@@ -72,6 +73,8 @@ data class MizanUiState(
     val obligations: List<ObligationItemUi> = emptyList(),
     val debts: List<DebtItemUi> = emptyList(),
     val expensesInCycle: List<ExpenseEntity> = emptyList(),
+    /** Funds received this cycle ("جاتني فلوس"), newest first. */
+    val incomesInCycle: List<CycleIncomeEntity> = emptyList(),
     val categoryBreakdown: List<CategorySpendUi> = emptyList(),
     val pendingAlerts: List<PendingAlertEntity> = emptyList(),
     val updateState: UpdateUiState = UpdateUiState.Idle,
@@ -92,7 +95,8 @@ class MizanViewModel(
         val overrideAmount: Double?,
         val obligations: List<FixedObligationEntity>,
         val statuses: List<ObligationCycleStatusEntity>,
-        val expenses: List<ExpenseEntity>
+        val expenses: List<ExpenseEntity>,
+        val incomes: List<CycleIncomeEntity>
     )
 
     private val cycleBundleFlow = repository.settingsFlow.flatMapLatest { settings ->
@@ -101,15 +105,17 @@ class MizanViewModel(
             repository.observeCycleSalaryOverride(cycle.cycleKey),
             repository.activeObligationsFlow,
             repository.observeObligationStatusesForCycle(cycle.cycleKey),
-            repository.observeExpensesForCycle(cycle.cycleKey)
-        ) { salaryOverride, obligations, statuses, expenses ->
+            repository.observeExpensesForCycle(cycle.cycleKey),
+            repository.observeIncomesForCycle(cycle.cycleKey)
+        ) { salaryOverride, obligations, statuses, expenses, incomes ->
             CycleBundle(
                 settings = settings,
                 cycle = cycle,
                 overrideAmount = salaryOverride?.salaryAmount,
                 obligations = obligations,
                 statuses = statuses,
-                expenses = expenses
+                expenses = expenses,
+                incomes = incomes
             )
         }
     }
@@ -130,7 +136,8 @@ class MizanViewModel(
             debts = debts,
             expensesInCycle = bundle.expenses,
             fuelMonthlyBudget = bundle.settings.fuelMonthlyBudget,
-            fuelBudgetMode = FuelBudgetMode.fromName(bundle.settings.fuelBudgetMode)
+            fuelBudgetMode = FuelBudgetMode.fromName(bundle.settings.fuelBudgetMode),
+            extraIncome = bundle.incomes.sumOf { it.amount }
         )
 
         val statusMap = bundle.statuses.associateBy { it.obligationId }
@@ -179,6 +186,7 @@ class MizanViewModel(
             obligations = obligationItems,
             debts = debtItems,
             expensesInCycle = bundle.expenses,
+            incomesInCycle = bundle.incomes,
             categoryBreakdown = categories,
             pendingAlerts = pendingAlerts,
             updateState = updateState,
@@ -230,6 +238,29 @@ class MizanViewModel(
             } else {
                 "تم تغيير التصنيف إلى ${category.arabicLabel}، وستُصنَّف عمليات ${expense.merchant} القادمة تلقائياً"
             }
+        }
+    }
+
+    fun addIncome(amount: Double, note: String) {
+        if (amount <= 0) return
+        viewModelScope.launch {
+            repository.addIncome(amount = amount, note = note)
+            statusMessageFlow.value = "تمت إضافة ${PaydayCycleEngine.formatSar(amount)} إلى رصيد الدورة"
+        }
+    }
+
+    fun updateIncome(incomeId: Long, amount: Double, note: String) {
+        if (amount <= 0) return
+        viewModelScope.launch {
+            repository.updateIncome(incomeId = incomeId, amount = amount, note = note)
+            statusMessageFlow.value = "تم تعديل المبلغ المضاف"
+        }
+    }
+
+    fun deleteIncome(incomeId: Long) {
+        viewModelScope.launch {
+            repository.deleteIncome(incomeId)
+            statusMessageFlow.value = "تم حذف المبلغ المضاف"
         }
     }
 

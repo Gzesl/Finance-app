@@ -45,16 +45,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gzesl.masareef.data.model.CycleIncomeEntity
 import com.gzesl.masareef.data.model.ExpenseCategory
 import com.gzesl.masareef.data.model.ExpenseEntity
 import com.gzesl.masareef.data.model.PendingAlertEntity
 import com.gzesl.masareef.domain.FuelBudgetMode
 import com.gzesl.masareef.domain.PaydayCycleEngine
+import com.gzesl.masareef.ui.components.AddFundsButton
 import com.gzesl.masareef.ui.components.BentoMetricTile
 import com.gzesl.masareef.ui.components.CockpitHeroCard
 import com.gzesl.masareef.ui.components.ExpenseRowCard
 import com.gzesl.masareef.ui.components.FuelBudgetCard
 import com.gzesl.masareef.ui.components.FuelBudgetDialog
+import com.gzesl.masareef.ui.components.IncomingFundsCard
+import com.gzesl.masareef.ui.components.IncomingFundsDialog
 import com.gzesl.masareef.ui.components.PendingBankAlertBanner
 import com.gzesl.masareef.ui.sheets.ExpenseDetailSheet
 import com.gzesl.masareef.ui.theme.AmberSecondary
@@ -88,9 +92,14 @@ fun HomeScreen(
     onAcceptPendingAlert: (PendingAlertEntity) -> Unit,
     onDismissPendingAlert: (Long) -> Unit,
     onSaveFuelBudget: (Double, FuelBudgetMode) -> Unit,
+    onAddIncome: (Double, String) -> Unit,
+    onUpdateIncome: (Long, Double, String) -> Unit,
+    onDeleteIncome: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showFuelDialog by remember { mutableStateOf(false) }
+    var showAddFunds by remember { mutableStateOf(false) }
+    var editingIncomeId by remember { mutableStateOf<Long?>(null) }
     var selectedCategoryFilter by remember { mutableStateOf<ExpenseCategory?>(null) }
     var openedExpenseId by remember { mutableStateOf<Long?>(null) }
 
@@ -155,6 +164,19 @@ fun HomeScreen(
                 summary = uiState.budgetSummary,
                 bankName = uiState.settings.bankName
             )
+        }
+
+        item {
+            AddFundsButton(onClick = { showAddFunds = true })
+        }
+
+        if (uiState.incomesInCycle.isNotEmpty()) {
+            item {
+                IncomingFundsCard(
+                    incomes = uiState.incomesInCycle,
+                    onOpen = { income: CycleIncomeEntity -> editingIncomeId = income.id }
+                )
+            }
         }
 
         items(uiState.pendingAlerts, key = { "alert_${it.id}" }) { alert ->
@@ -439,6 +461,24 @@ fun HomeScreen(
             fuel = uiState.budgetSummary.fuel,
             onDismiss = { showFuelDialog = false },
             onSave = onSaveFuelBudget
+        )
+    }
+
+    if (showAddFunds) {
+        IncomingFundsDialog(
+            existing = null,
+            onDismiss = { showAddFunds = false },
+            onSave = onAddIncome
+        )
+    }
+
+    val editingIncome = editingIncomeId?.let { id -> uiState.incomesInCycle.firstOrNull { it.id == id } }
+    if (editingIncome != null) {
+        IncomingFundsDialog(
+            existing = editingIncome,
+            onDismiss = { editingIncomeId = null },
+            onSave = { amount, note -> onUpdateIncome(editingIncome.id, amount, note) },
+            onDelete = { onDeleteIncome(editingIncome.id) }
         )
     }
 

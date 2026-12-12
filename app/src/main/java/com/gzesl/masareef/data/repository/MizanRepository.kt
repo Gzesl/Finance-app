@@ -2,6 +2,7 @@ package com.gzesl.masareef.data.repository
 
 import com.gzesl.masareef.data.local.MizanDao
 import com.gzesl.masareef.data.model.BudgetSettingsEntity
+import com.gzesl.masareef.data.model.CycleIncomeEntity
 import com.gzesl.masareef.data.model.CycleSalaryOverrideEntity
 import com.gzesl.masareef.data.model.DebtEntity
 import com.gzesl.masareef.data.model.DebtPaymentEntity
@@ -34,7 +35,8 @@ data class BackupSnapshot(
     val debts: List<DebtEntity> = emptyList(),
     val debtPayments: List<DebtPaymentEntity> = emptyList(),
     val expenses: List<ExpenseEntity> = emptyList(),
-    val merchantRules: List<MerchantCategoryRuleEntity> = emptyList()
+    val merchantRules: List<MerchantCategoryRuleEntity> = emptyList(),
+    val incomes: List<CycleIncomeEntity> = emptyList()
 )
 
 /** What happened to an incoming bank notification. */
@@ -99,6 +101,9 @@ class MizanRepository(
 
     fun observeExpensesForCycle(cycleKey: String): Flow<List<ExpenseEntity>> =
         dao.observeExpensesForCycle(cycleKey)
+
+    fun observeIncomesForCycle(cycleKey: String): Flow<List<CycleIncomeEntity>> =
+        dao.observeIncomesForCycle(cycleKey)
 
     fun observeDebtPaymentsForCycle(cycleKey: String): Flow<List<DebtPaymentEntity>> =
         dao.observeDebtPaymentsForCycle(cycleKey)
@@ -281,6 +286,42 @@ class MizanRepository(
     suspend fun learnedRules(): Map<String, ExpenseCategory> =
         dao.getAllMerchantRulesOnce().associate { it.merchantKey to ExpenseCategory.fromNameOrLabel(it.category) }
 
+    /**
+     * Records money received during the cycle (gift, transfer, loan…). It raises the free balance
+     * of the cycle it falls in and never touches expenses or spending totals.
+     */
+    suspend fun addIncome(
+        amount: Double,
+        note: String,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): Long {
+        require(amount > 0) { "amount must be positive" }
+        val settings = getSettingsOnce()
+        val cycleKey = PaydayCycleEngine.cycleForTimestamp(timestampMillis, settings.paydayDay).cycleKey
+        return dao.insertIncome(
+            CycleIncomeEntity(
+                amount = amount,
+                note = note.trim(),
+                cycleKey = cycleKey,
+                timestampMillis = timestampMillis
+            )
+        )
+    }
+
+    /** Corrects the amount or note of a recorded top-up; its date and cycle stay the same. */
+    suspend fun updateIncome(incomeId: Long, amount: Double, note: String) {
+        require(amount > 0) { "amount must be positive" }
+        val existing = dao.getIncomeById(incomeId) ?: return
+        dao.updateIncome(existing.copy(amount = amount, note = note.trim()))
+    }
+
+    suspend fun deleteIncome(incomeId: Long) {
+        dao.deleteIncomeById(incomeId)
+    }
+
+    suspend fun totalIncomeForCycle(cycleKey: String): Double =
+        dao.getIncomesForCycleOnce(cycleKey).sumOf { it.amount }
+
     suspend fun deleteExpense(expenseId: Long) {
         dao.deleteExpenseById(expenseId)
     }
@@ -455,7 +496,8 @@ class MizanRepository(
             debts = dao.getAllDebtsOnce(),
             debtPayments = dao.getAllDebtPaymentsOnce(),
             expenses = dao.getAllExpensesOnce(),
-            merchantRules = dao.getAllMerchantRulesOnce()
+            merchantRules = dao.getAllMerchantRulesOnce(),
+            incomes = dao.getAllIncomesOnce()
         )
         return json.encodeToString(snapshot)
     }
@@ -471,7 +513,8 @@ class MizanRepository(
                 debts = snapshot.debts,
                 debtPayments = snapshot.debtPayments,
                 expenses = snapshot.expenses,
-                merchantRules = snapshot.merchantRules
+                merchantRules = snapshot.merchantRules,
+                incomes = snapshot.incomes
             )
             snapshot
         }

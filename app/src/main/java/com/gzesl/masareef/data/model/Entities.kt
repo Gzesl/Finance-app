@@ -151,3 +151,17 @@ data class MerchantCategoryRuleEntity(
     val displayName: String,
     val updatedAtMillis: Long = System.currentTimeMillis()
 )
+
+/**
+ * Money received during a cycle on top of the salary (gift, transfer, loan, reimbursement…).
+ * Kept apart from expenses so spending totals never change when funds are added.
+ */
+@Serializable
+@Entity(tableName = "cycle_incomes", indices = [Index("cycleKey")])
+data class CycleIncomeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val amount: Double,
+    val note: String = "",
+    val cycleKey: String,
+    val timestampMillis: Long = System.currentTimeMillis()
+)
