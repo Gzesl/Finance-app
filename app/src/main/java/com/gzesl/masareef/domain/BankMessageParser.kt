@@ -45,7 +45,8 @@ object BankMessageParser {
     private val depositKeywords = listOf(
         "حواله وارده", "ايداع", "راتب", "تم ايداع", "استلام حواله", "اضافه الي حسابك",
         "credit:", "credited", "salary", "incoming transfer", "deposit", "تحويل وارد", "حواله وارد",
-        "received", "استرداد نقدي", "cashback"
+        "received", "استرداد نقدي", "cashback", "حواله محليه وارده", "حواله دوليه وارده", "وارده",
+        "ايداع راتب", "رواتب", "انتداب", "payroll", "per diem"
     )
 
     /** Keywords that mean the transaction did not go through or was undone (normalized form). */

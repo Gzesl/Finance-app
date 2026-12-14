@@ -50,6 +50,7 @@ import com.gzesl.masareef.data.model.ExpenseCategory
 import com.gzesl.masareef.data.model.ExpenseEntity
 import com.gzesl.masareef.data.model.PendingAlertEntity
 import com.gzesl.masareef.domain.FuelBudgetMode
+import com.gzesl.masareef.domain.IncomeKind
 import com.gzesl.masareef.domain.PaydayCycleEngine
 import com.gzesl.masareef.ui.components.AddFundsButton
 import com.gzesl.masareef.ui.components.BentoMetricTile
@@ -92,9 +93,10 @@ fun HomeScreen(
     onAcceptPendingAlert: (PendingAlertEntity) -> Unit,
     onDismissPendingAlert: (Long) -> Unit,
     onSaveFuelBudget: (Double, FuelBudgetMode) -> Unit,
-    onAddIncome: (Double, String) -> Unit,
-    onUpdateIncome: (Long, Double, String) -> Unit,
+    onAddIncome: (Double, String, IncomeKind) -> Unit,
+    onUpdateIncome: (Long, Double, String, IncomeKind) -> Unit,
     onDeleteIncome: (Long) -> Unit,
+    onSetIncomeKind: (Long, IncomeKind) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showFuelDialog by remember { mutableStateOf(false) }
@@ -174,7 +176,8 @@ fun HomeScreen(
             item {
                 IncomingFundsCard(
                     incomes = uiState.incomesInCycle,
-                    onOpen = { income: CycleIncomeEntity -> editingIncomeId = income.id }
+                    onOpen = { income: CycleIncomeEntity -> editingIncomeId = income.id },
+                    onSetKind = { income, kind -> onSetIncomeKind(income.id, kind) }
                 )
             }
         }
@@ -477,7 +480,7 @@ fun HomeScreen(
         IncomingFundsDialog(
             existing = editingIncome,
             onDismiss = { editingIncomeId = null },
-            onSave = { amount, note -> onUpdateIncome(editingIncome.id, amount, note) },
+            onSave = { amount, note, kind -> onUpdateIncome(editingIncome.id, amount, note, kind) },
             onDelete = { onDeleteIncome(editingIncome.id) }
         )
     }

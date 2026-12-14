@@ -15,8 +15,11 @@ import com.gzesl.masareef.data.model.PendingAlertEntity
 import com.gzesl.masareef.domain.BankAlertAnalysis
 import com.gzesl.masareef.domain.BankMessageParser
 import com.gzesl.masareef.domain.IgnoreReason
+import com.gzesl.masareef.domain.IncomeClassifier
+import com.gzesl.masareef.domain.IncomeKind
 import com.gzesl.masareef.domain.PaydayCycleEngine
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,6 +48,8 @@ sealed interface AlertIngestResult {
     data class Queued(val alertId: Long) : AlertIngestResult
     data object Duplicate : AlertIngestResult
     data object NotAnExpense : AlertIngestResult
+    /** An incoming credit (salary, per-diem or other money) stored apart from expenses. */
+    data class IncomeRecorded(val incomeId: Long, val kind: IncomeKind) : AlertIngestResult
     data class Ignored(val reason: IgnoreReason) : AlertIngestResult
 }
 
@@ -66,6 +71,10 @@ class MizanRepository(
         const val SOURCE_NOTIFICATION = "NOTIFICATION"
         /** Prefix of [ExpenseEntity.sourcePackage] for expenses captured from an SMS; the sender follows. */
         const val SMS_SOURCE_PREFIX = "sms:"
+        const val INCOME_SOURCE_SMS = "SMS"
+
+        /** Learned payer → income kind rules share the merchant rules table under this prefix. */
+        const val INCOME_RULE_PREFIX = "income:"
     }
 
     private val seedMutex = Mutex()
@@ -284,7 +293,7 @@ class MizanRepository(
     }
 
     suspend fun learnedRules(): Map<String, ExpenseCategory> =
-        dao.getAllMerchantRulesOnce().associate { it.merchantKey to ExpenseCategory.fromNameOrLabel(it.category) }
+        dao.getAllMerchantRulesOnce().filterNot { it.merchantKey.startsWith(INCOME_RULE_PREFIX) }.associate { it.merchantKey to ExpenseCategory.fromNameOrLabel(it.category) }
 
     /**
      * Records money received during the cycle (gift, transfer, loan…). It raises the free balance
@@ -293,7 +302,8 @@ class MizanRepository(
     suspend fun addIncome(
         amount: Double,
         note: String,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        kind: IncomeKind = IncomeKind.EXTRA
     ): Long {
         require(amount > 0) { "amount must be positive" }
         val settings = getSettingsOnce()
@@ -303,24 +313,62 @@ class MizanRepository(
                 amount = amount,
                 note = note.trim(),
                 cycleKey = cycleKey,
-                timestampMillis = timestampMillis
+                timestampMillis = timestampMillis,
+                kind = kind.name
             )
         )
     }
 
     /** Corrects the amount or note of a recorded top-up; its date and cycle stay the same. */
-    suspend fun updateIncome(incomeId: Long, amount: Double, note: String) {
+    suspend fun updateIncome(incomeId: Long, amount: Double, note: String, kind: IncomeKind? = null) {
         require(amount > 0) { "amount must be positive" }
         val existing = dao.getIncomeById(incomeId) ?: return
-        dao.updateIncome(existing.copy(amount = amount, note = note.trim()))
+        dao.updateIncome(existing.copy(amount = amount, note = note.trim(), kind = kind?.name ?: existing.kind))
+        if (kind != null && kind.name != existing.kind) learnIncomeKind(existing.payer, kind)
+    }
+
+    /**
+     * Moves a received amount between extra money, الانتدابات and salary. The choice is remembered
+     * for the same payer, so their next transfer is classified the same way.
+     */
+    suspend fun setIncomeKind(incomeId: Long, kind: IncomeKind) {
+        val existing = dao.getIncomeById(incomeId) ?: return
+        if (existing.kind == kind.name) return
+        dao.updateIncome(existing.copy(kind = kind.name))
+        learnIncomeKind(existing.payer, kind)
+    }
+
+    private suspend fun learnIncomeKind(payer: String, kind: IncomeKind) {
+        if (BankMessageParser.isGenericMerchant(payer)) return
+        val key = BankMessageParser.merchantKey(payer)
+        if (key.isBlank()) return
+        dao.upsertMerchantRule(
+            MerchantCategoryRuleEntity(
+                merchantKey = INCOME_RULE_PREFIX + key,
+                category = kind.name,
+                displayName = payer.trim()
+            )
+        )
+    }
+
+    private suspend fun learnedIncomeKind(payer: String): IncomeKind? {
+        if (BankMessageParser.isGenericMerchant(payer)) return null
+        val key = BankMessageParser.merchantKey(payer)
+        if (key.isBlank()) return null
+        return dao.getAllMerchantRulesOnce()
+            .firstOrNull { it.merchantKey == INCOME_RULE_PREFIX + key }
+            ?.let { IncomeKind.fromName(it.category) }
     }
 
     suspend fun deleteIncome(incomeId: Long) {
         dao.deleteIncomeById(incomeId)
     }
 
+    /** Received money that adds to the cycle's balance (salary credits are excluded). */
     suspend fun totalIncomeForCycle(cycleKey: String): Double =
-        dao.getIncomesForCycleOnce(cycleKey).sumOf { it.amount }
+        dao.getIncomesForCycleOnce(cycleKey)
+            .filter { IncomeKind.fromName(it.kind).addsToBalance }
+            .sumOf { it.amount }
 
     suspend fun deleteExpense(expenseId: Long) {
         dao.deleteExpenseById(expenseId)
@@ -347,7 +395,9 @@ class MizanRepository(
             is BankAlertAnalysis.Ignored -> return AlertIngestResult.Ignored(analysis.reason)
             is BankAlertAnalysis.Parsed -> analysis.alert
         }
-        if (!parsed.isExpenseTransaction) return AlertIngestResult.NotAnExpense
+        if (!parsed.isExpenseTransaction) {
+            return recordIncomingCredit(parsed.amount, parsed.merchant, body, messageText, packageName, sender, postedAtMillis)
+        }
 
         val key = BankMessageParser.notificationSignature(packageName, messageText)
         return ingestMutex.withLock {
@@ -389,7 +439,70 @@ class MizanRepository(
         }
     }
 
-    /** Records an incoming SMS if, and only if, it is a completed purchase or debit. */
+    /**
+     * Stores a genuine incoming credit apart from expenses. Salary is recognised by wording or by a
+     * salary-sized amount near payday and is not added again; per-diem and other transfers raise
+     * the free balance. The same message arriving twice is stored once.
+     */
+    private suspend fun recordIncomingCredit(
+        amount: Double,
+        payerName: String,
+        body: String,
+        messageText: String,
+        packageName: String,
+        sender: String?,
+        postedAtMillis: Long
+    ): AlertIngestResult {
+        val key = BankMessageParser.notificationSignature(packageName, messageText)
+        return ingestMutex.withLock {
+            if (dao.countIncomesWithKeySince(key, postedAtMillis - EXACT_DUPLICATE_WINDOW_MILLIS) > 0) {
+                return@withLock AlertIngestResult.Duplicate
+            }
+            val payer = if (BankMessageParser.isGenericMerchant(payerName)) "" else payerName.trim()
+            val nearby = dao.getIncomesBetween(
+                postedAtMillis - UNKNOWN_MERCHANT_DUPLICATE_WINDOW_MILLIS,
+                postedAtMillis + UNKNOWN_MERCHANT_DUPLICATE_WINDOW_MILLIS
+            )
+            if (nearby.any { it.source == INCOME_SOURCE_SMS && kotlin.math.abs(it.amount - amount) < 0.01 && it.payer == payer }) {
+                return@withLock AlertIngestResult.Duplicate
+            }
+            val settings = getSettingsOnce()
+            val cycle = PaydayCycleEngine.cycleForTimestamp(postedAtMillis, settings.paydayDay)
+            val expectedSalaries = buildList {
+                add(dao.observeCycleSalaryOverride(cycle.cycleKey).first()?.salaryAmount ?: settings.monthlySalary)
+                add(settings.monthlySalary)
+                addAll(dao.recentSalaryAmounts())
+            }
+            val kind = IncomeClassifier.classify(
+                text = messageText,
+                amount = amount,
+                timestampMillis = postedAtMillis,
+                paydayDay = settings.paydayDay,
+                expectedSalaries = expectedSalaries,
+                learnedKind = learnedIncomeKind(payer)
+            )
+            val id = dao.insertIncome(
+                CycleIncomeEntity(
+                    amount = amount,
+                    note = payer,
+                    cycleKey = cycle.cycleKey,
+                    timestampMillis = postedAtMillis,
+                    kind = kind.name,
+                    source = INCOME_SOURCE_SMS,
+                    payer = payer,
+                    rawMessage = body.trim(),
+                    sender = sender?.trim(),
+                    messageKey = key
+                )
+            )
+            AlertIngestResult.IncomeRecorded(id, kind)
+        }
+    }
+
+    /**
+     * Records an incoming SMS: a completed purchase or debit becomes an expense, a genuine incoming
+     * credit becomes received money (salary, per-diem or extra). Everything else is ignored.
+     */
     suspend fun recordIncomingSms(
         sender: String,
         body: String,

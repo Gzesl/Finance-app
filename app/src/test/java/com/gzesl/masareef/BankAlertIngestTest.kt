@@ -9,6 +9,7 @@ import com.gzesl.masareef.data.model.ExpenseEntity
 import com.gzesl.masareef.data.repository.AlertIngestResult
 import com.gzesl.masareef.data.repository.MizanRepository
 import com.gzesl.masareef.domain.IgnoreReason
+import com.gzesl.masareef.domain.IncomeKind
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -172,6 +173,49 @@ class BankAlertIngestTest {
         repo.deleteIncome(id)
         assertEquals(100.0, repo.totalIncomeForCycle(cycleKey), 0.01)
         assertEquals(listOf(50.0), expenses().map { it.amount })
+    }
+
+    @Test
+    fun `incoming credit SMS are sorted into salary, extra and per-diem without touching expenses`() = runBlocking {
+        repo.updateSettings { it.copy(monthlySalary = 9000.0, paydayDay = 25) }
+        fun at(day: Int, hour: Int = 9) = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.DECEMBER, day, hour, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val dao = db.mizanDao()
+
+        // Salary by amount, arriving a day early, with no salary wording.
+        val salary = repo.recordIncomingSms("AlRajhiBank", "حوالة محلية واردة\nبـSAR 9,050\nمن: HR DEPT\nإلى: *1234", at(24))
+        assertTrue(salary is AlertIngestResult.IncomeRecorded)
+        assertEquals(IncomeKind.SALARY, (salary as AlertIngestResult.IncomeRecorded).kind)
+
+        // A per-diem payout that looks like a normal transfer.
+        val transfer = "حوالة محلية واردة\nبـSAR 1,500\nمن: MINISTRY OF DEFENSE\nإلى: *1234"
+        val first = repo.recordIncomingSms("AlRajhiBank", transfer, at(10)) as AlertIngestResult.IncomeRecorded
+        assertEquals(IncomeKind.EXTRA, first.kind)
+        // The same message delivered twice is stored once.
+        assertEquals(AlertIngestResult.Duplicate, repo.recordIncomingSms("AlRajhiBank", transfer, at(10) + 30_000))
+
+        val cycleKey = dao.getIncomeById(first.incomeId)!!.cycleKey
+        assertEquals(1500.0, repo.totalIncomeForCycle(cycleKey), 0.01)
+
+        // One tap moves it to الانتدابات; the balance total stays the same (no double counting).
+        repo.setIncomeKind(first.incomeId, IncomeKind.PER_DIEM)
+        assertEquals(IncomeKind.PER_DIEM.name, dao.getIncomeById(first.incomeId)!!.kind)
+        assertEquals(1500.0, repo.totalIncomeForCycle(cycleKey), 0.01)
+
+        // The next transfer from the same payer goes to الانتدابات by itself.
+        val next = repo.recordIncomingSms(
+            "AlRajhiBank", "حوالة محلية واردة\nبـSAR 750\nمن: MINISTRY OF DEFENSE\nإلى: *1234", at(12)
+        ) as AlertIngestResult.IncomeRecorded
+        assertEquals(IncomeKind.PER_DIEM, next.kind)
+        assertEquals(2250.0, repo.totalIncomeForCycle(cycleKey), 0.01)
+
+        // Learned income rules never leak into expense categorisation, and nothing became an expense.
+        assertTrue(repo.learnedRules().keys.none { it.startsWith(MizanRepository.INCOME_RULE_PREFIX) })
+        assertTrue(expenses().isEmpty())
+        assertEquals(3, dao.getAllIncomesOnce().size)
+        assertEquals("حوالة محلية واردة\nبـSAR 1,500\nمن: MINISTRY OF DEFENSE\nإلى: *1234", dao.getIncomeById(first.incomeId)!!.rawMessage)
     }
 
     @Test

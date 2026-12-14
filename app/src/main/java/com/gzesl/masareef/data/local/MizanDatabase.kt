@@ -30,7 +30,7 @@ import com.gzesl.masareef.data.model.PendingAlertEntity
         MerchantCategoryRuleEntity::class,
         CycleIncomeEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class MizanDatabase : RoomDatabase() {
@@ -108,7 +108,20 @@ abstract class MizanDatabase : RoomDatabase() {
             }
         }
 
+        /** v6: received money is tagged as extra, per-diem (الانتدابات) or salary, and can come from SMS. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `cycle_incomes` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'EXTRA'")
+                db.execSQL("ALTER TABLE `cycle_incomes` ADD COLUMN `source` TEXT NOT NULL DEFAULT 'MANUAL'")
+                db.execSQL("ALTER TABLE `cycle_incomes` ADD COLUMN `payer` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `cycle_incomes` ADD COLUMN `rawMessage` TEXT")
+                db.execSQL("ALTER TABLE `cycle_incomes` ADD COLUMN `sender` TEXT")
+                db.execSQL("ALTER TABLE `cycle_incomes` ADD COLUMN `messageKey` TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cycle_incomes_messageKey` ON `cycle_incomes` (`messageKey`)")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> =
-            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
     }
 }

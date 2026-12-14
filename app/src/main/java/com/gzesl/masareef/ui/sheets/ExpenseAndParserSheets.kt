@@ -345,7 +345,7 @@ fun BankSmsParserSheet(
 
                         if (!parsed.isExpenseTransaction) {
                             Text(
-                                text = "ملاحظة: تبدو هذه الرسالة كإيداع أو حوالة واردة، يمكنك تجاهلها أو تعديلها.",
+                                text = "ملاحظة: هذه رسالة إيداع أو حوالة واردة وليست مصروفاً. الحوالات الواردة من رسائل SMS تُسجَّل تلقائياً في «فلوس جاتني هالدورة»، ويمكنك إضافتها يدوياً بزر «جاتني فلوس».",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = RoseError
                             )

@@ -18,6 +18,7 @@ import com.gzesl.masareef.domain.BankMessageParser
 import com.gzesl.masareef.domain.BudgetSummary
 import com.gzesl.masareef.domain.DebtProjection
 import com.gzesl.masareef.domain.FuelBudgetMode
+import com.gzesl.masareef.domain.IncomeKind
 import com.gzesl.masareef.domain.PaydayCycleEngine
 import com.gzesl.masareef.domain.PaydayCycleInfo
 import com.gzesl.masareef.network.GitHubUpdateChecker
@@ -137,7 +138,7 @@ class MizanViewModel(
             expensesInCycle = bundle.expenses,
             fuelMonthlyBudget = bundle.settings.fuelMonthlyBudget,
             fuelBudgetMode = FuelBudgetMode.fromName(bundle.settings.fuelBudgetMode),
-            extraIncome = bundle.incomes.sumOf { it.amount }
+            extraIncome = bundle.incomes.filter { IncomeKind.fromName(it.kind).addsToBalance }.sumOf { it.amount }
         )
 
         val statusMap = bundle.statuses.associateBy { it.obligationId }
@@ -241,19 +242,34 @@ class MizanViewModel(
         }
     }
 
-    fun addIncome(amount: Double, note: String) {
+    fun addIncome(amount: Double, note: String, kind: IncomeKind = IncomeKind.EXTRA) {
         if (amount <= 0) return
         viewModelScope.launch {
-            repository.addIncome(amount = amount, note = note)
-            statusMessageFlow.value = "تمت إضافة ${PaydayCycleEngine.formatSar(amount)} إلى رصيد الدورة"
+            repository.addIncome(amount = amount, note = note, kind = kind)
+            statusMessageFlow.value = if (kind.addsToBalance) {
+                "تمت إضافة ${PaydayCycleEngine.formatSar(amount)} إلى رصيد الدورة"
+            } else {
+                "تم تسجيل الراتب (لا يُضاف مرة ثانية للرصيد)"
+            }
         }
     }
 
-    fun updateIncome(incomeId: Long, amount: Double, note: String) {
+    fun updateIncome(incomeId: Long, amount: Double, note: String, kind: IncomeKind? = null) {
         if (amount <= 0) return
         viewModelScope.launch {
-            repository.updateIncome(incomeId = incomeId, amount = amount, note = note)
+            repository.updateIncome(incomeId = incomeId, amount = amount, note = note, kind = kind)
             statusMessageFlow.value = "تم تعديل المبلغ المضاف"
+        }
+    }
+
+    fun setIncomeKind(incomeId: Long, kind: IncomeKind) {
+        viewModelScope.launch {
+            repository.setIncomeKind(incomeId, kind)
+            statusMessageFlow.value = when (kind) {
+                IncomeKind.PER_DIEM -> "نُقل المبلغ إلى الانتدابات"
+                IncomeKind.EXTRA -> "نُقل المبلغ إلى الدخل الإضافي"
+                IncomeKind.SALARY -> "عُلّم المبلغ كراتب ولن يُضاف للرصيد مرة ثانية"
+            }
         }
     }
 

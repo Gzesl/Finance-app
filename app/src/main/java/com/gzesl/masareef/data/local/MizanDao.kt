@@ -146,6 +146,15 @@ interface MizanDao {
     @Query("SELECT * FROM cycle_incomes WHERE id = :id")
     suspend fun getIncomeById(id: Long): CycleIncomeEntity?
 
+    @Query("SELECT COUNT(*) FROM cycle_incomes WHERE messageKey = :key AND timestampMillis >= :sinceMillis")
+    suspend fun countIncomesWithKeySince(key: String, sinceMillis: Long): Int
+
+    @Query("SELECT * FROM cycle_incomes WHERE timestampMillis BETWEEN :fromMillis AND :toMillis")
+    suspend fun getIncomesBetween(fromMillis: Long, toMillis: Long): List<CycleIncomeEntity>
+
+    @Query("SELECT amount FROM cycle_incomes WHERE kind = 'SALARY' ORDER BY timestampMillis DESC LIMIT 3")
+    suspend fun recentSalaryAmounts(): List<Double>
+
     @Query("DELETE FROM cycle_incomes WHERE id = :id")
     suspend fun deleteIncomeById(id: Long)
 

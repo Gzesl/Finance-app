@@ -157,11 +157,23 @@ data class MerchantCategoryRuleEntity(
  * Kept apart from expenses so spending totals never change when funds are added.
  */
 @Serializable
-@Entity(tableName = "cycle_incomes", indices = [Index("cycleKey")])
+@Entity(tableName = "cycle_incomes", indices = [Index("cycleKey"), Index("messageKey")])
 data class CycleIncomeEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val amount: Double,
     val note: String = "",
     val cycleKey: String,
-    val timestampMillis: Long = System.currentTimeMillis()
+    val timestampMillis: Long = System.currentTimeMillis(),
+    /** [com.gzesl.masareef.domain.IncomeKind] name: EXTRA, PER_DIEM or SALARY (salary is not added). */
+    @ColumnInfo(defaultValue = "'EXTRA'") val kind: String = "EXTRA",
+    /** MANUAL (entered with "جاتني فلوس") or SMS (an incoming bank credit message). */
+    @ColumnInfo(defaultValue = "'MANUAL'") val source: String = "MANUAL",
+    /** Who sent the money, when the bank message names them. */
+    @ColumnInfo(defaultValue = "''") val payer: String = "",
+    /** Full original SMS body for credits recorded from messages. */
+    val rawMessage: String? = null,
+    /** SMS sender address (bank name or short code). */
+    val sender: String? = null,
+    /** Content signature used to ignore the same message arriving twice. */
+    val messageKey: String? = null
 )

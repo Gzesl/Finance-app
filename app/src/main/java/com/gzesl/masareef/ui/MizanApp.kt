@@ -209,9 +209,10 @@ fun MizanApp(
                                 onAcceptPendingAlert = { viewModel.acceptPendingAlert(it) },
                                 onDismissPendingAlert = viewModel::dismissPendingAlert,
                                 onSaveFuelBudget = viewModel::updateFuelBudget,
-                                onAddIncome = viewModel::addIncome,
-                                onUpdateIncome = viewModel::updateIncome,
-                                onDeleteIncome = viewModel::deleteIncome
+                                onAddIncome = { amount, note, kind -> viewModel.addIncome(amount, note, kind) },
+                                onUpdateIncome = { id, amount, note, kind -> viewModel.updateIncome(id, amount, note, kind) },
+                                onDeleteIncome = viewModel::deleteIncome,
+                                onSetIncomeKind = viewModel::setIncomeKind
                             )
                         }
 

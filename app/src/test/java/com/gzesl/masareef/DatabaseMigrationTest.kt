@@ -72,6 +72,10 @@ class DatabaseMigrationTest {
             assertTrue(dao.getAllIncomesOnce().isEmpty())
             dao.insertIncome(CycleIncomeEntity(amount = 200.0, note = "هدية", cycleKey = "2026-11-25"))
             assertEquals(200.0, dao.getIncomesForCycleOnce("2026-11-25").single().amount, 0.01)
+            // v6 tags received money; older rows count as extra money entered by hand.
+            val income = dao.getIncomesForCycleOnce("2026-11-25").single()
+            assertEquals("EXTRA", income.kind)
+            assertEquals("MANUAL", income.source)
         } finally {
             migrated.close()
             context.deleteDatabase(name)
