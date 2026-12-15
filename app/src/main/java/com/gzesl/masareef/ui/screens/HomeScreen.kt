@@ -86,6 +86,7 @@ fun HomeScreen(
     uiState: MizanUiState,
     onOpenAddExpense: (ExpenseCategory) -> Unit,
     onOpenSmsParser: () -> Unit,
+    onOpenReceiptScanner: () -> Unit,
     onNavigateObligations: () -> Unit,
     onNavigateDebts: () -> Unit,
     onDeleteExpense: (Long) -> Unit,
@@ -297,6 +298,42 @@ fun HomeScreen(
                                     text = "تحليل رسالة بنكية",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = SkyTertiary
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        color = EmeraldPrimary.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenReceiptScanner)
+                            .testTag("home_receipt_scan_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ReceiptLong,
+                                contentDescription = null,
+                                tint = EmeraldBright,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "مسح فاتورة",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "للدفع الكاش أو أي شراء ما وصلته رسالة",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
                                 )
                             }
                         }

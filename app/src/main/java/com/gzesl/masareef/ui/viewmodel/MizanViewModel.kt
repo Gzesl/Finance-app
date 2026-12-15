@@ -21,6 +21,7 @@ import com.gzesl.masareef.domain.FuelBudgetMode
 import com.gzesl.masareef.domain.IncomeKind
 import com.gzesl.masareef.domain.PaydayCycleEngine
 import com.gzesl.masareef.domain.PaydayCycleInfo
+import com.gzesl.masareef.domain.ReceiptScan
 import com.gzesl.masareef.network.GitHubUpdateChecker
 import com.gzesl.masareef.network.UpdateCheckResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -89,6 +90,18 @@ class MizanViewModel(
 
     private val updateStateFlow = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     private val statusMessageFlow = MutableStateFlow<String?>(null)
+
+    /** A receipt image shared to the app from another app, waiting to be scanned. */
+    private val sharedReceiptFlow = MutableStateFlow<String?>(null)
+    val sharedReceiptUri: StateFlow<String?> = sharedReceiptFlow
+
+    fun onReceiptShared(uri: String) {
+        sharedReceiptFlow.value = uri
+    }
+
+    fun consumeSharedReceipt() {
+        sharedReceiptFlow.value = null
+    }
 
     private data class CycleBundle(
         val settings: BudgetSettingsEntity,
@@ -207,6 +220,28 @@ class MizanViewModel(
 
     fun clearStatusMessage() {
         statusMessageFlow.value = null
+    }
+
+    suspend fun scanReceiptText(text: String): ReceiptScan = repository.scanReceiptText(text)
+
+    suspend fun findSavedReceipt(text: String): ExpenseEntity? = repository.findSavedReceipt(text)
+
+    suspend fun findMatchingExpense(amount: Double, timestampMillis: Long, hasTime: Boolean): ExpenseEntity? =
+        repository.findMatchingExpense(amount, timestampMillis, hasTime)
+
+    fun saveReceiptExpense(
+        amount: Double,
+        category: ExpenseCategory,
+        merchant: String,
+        note: String,
+        timestampMillis: Long,
+        receiptText: String
+    ) {
+        if (amount <= 0) return
+        viewModelScope.launch {
+            repository.addReceiptExpense(amount, category, merchant, note, timestampMillis, receiptText)
+            statusMessageFlow.value = "تم تسجيل الفاتورة (${PaydayCycleEngine.formatSar(amount)})"
+        }
     }
 
     fun addExpense(

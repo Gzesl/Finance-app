@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import android.net.Uri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -48,6 +49,8 @@ import com.gzesl.masareef.ui.screens.DebtsScreen
 import com.gzesl.masareef.ui.screens.HomeScreen
 import com.gzesl.masareef.ui.screens.ObligationsScreen
 import com.gzesl.masareef.ui.screens.SettingsScreen
+import com.gzesl.masareef.ui.sheets.ReceiptActions
+import com.gzesl.masareef.ui.sheets.ReceiptScanSheet
 import com.gzesl.masareef.ui.sheets.BankSmsParserSheet
 import com.gzesl.masareef.ui.sheets.QuickExpenseSheet
 import com.gzesl.masareef.ui.theme.EmeraldContainer
@@ -73,6 +76,8 @@ fun MizanApp(
     var showQuickExpenseSheet by remember { mutableStateOf(false) }
     var quickExpenseInitialCategory by remember { mutableStateOf(ExpenseCategory.GROCERIES) }
     var showSmsParserSheet by remember { mutableStateOf(false) }
+    var showReceiptSheet by remember { mutableStateOf(false) }
+    val sharedReceiptUri by viewModel.sharedReceiptUri.collectAsStateWithLifecycle()
 
     LaunchedEffect(uiState.statusMessage) {
         val msg = uiState.statusMessage ?: return@LaunchedEffect
@@ -202,6 +207,7 @@ fun MizanApp(
                                     showQuickExpenseSheet = true
                                 },
                                 onOpenSmsParser = { showSmsParserSheet = true },
+                                onOpenReceiptScanner = { showReceiptSheet = true },
                                 onNavigateObligations = { navigateToTab(MizanRoute.ObligationsRoute) },
                                 onNavigateDebts = { navigateToTab(MizanRoute.DebtsRoute) },
                                 onDeleteExpense = viewModel::deleteExpense,
@@ -262,6 +268,24 @@ fun MizanApp(
             onDismiss = { showQuickExpenseSheet = false },
             onSaveExpense = { amount, category, merchant, note ->
                 viewModel.addExpense(amount, category, merchant, note)
+            }
+        )
+    }
+
+    // A receipt shared from another app opens the scanner straight away.
+    val pendingShared = sharedReceiptUri
+    if (showReceiptSheet || pendingShared != null) {
+        ReceiptScanSheet(
+            actions = ReceiptActions(
+                scan = viewModel::scanReceiptText,
+                findSaved = viewModel::findSavedReceipt,
+                findMatch = viewModel::findMatchingExpense,
+                save = viewModel::saveReceiptExpense
+            ),
+            sharedImageUri = pendingShared?.let { Uri.parse(it) },
+            onDismiss = {
+                showReceiptSheet = false
+                viewModel.consumeSharedReceipt()
             }
         )
     }

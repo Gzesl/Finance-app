@@ -95,6 +95,7 @@ fun ExpenseDetailSheet(
     val sourceLabel = when (expense.source) {
         "NOTIFICATION" -> if (isSms) "رسالة SMS بنكية" else "إشعار بنكي تلقائي"
         "SMS_PASTE" -> "رسالة ملصقة"
+        "RECEIPT" -> "صورة فاتورة"
         else -> "إدخال يدوي"
     }
     val smsSender = if (isSms) expense.sourcePackage?.removePrefix(MizanRepository.SMS_SOURCE_PREFIX) else null
@@ -184,7 +185,7 @@ fun ExpenseDetailSheet(
                     Icon(Icons.Rounded.Sms, contentDescription = null, tint = SkyTertiary, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "نص الرسالة الأصلية",
+                        text = if (expense.source == "RECEIPT") "النص المقروء من الفاتورة" else "نص الرسالة الأصلية",
                         style = MaterialTheme.typography.titleSmall,
                         color = TextPrimary,
                         modifier = Modifier.weight(1f)

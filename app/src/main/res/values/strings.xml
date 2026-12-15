@@ -7,4 +7,5 @@
     <string name="channel_bills_desc">تنبيهات الالتزامات الشهرية غير المدفوعة</string>
     <string name="channel_updates_name">تحديثات التطبيق</string>
     <string name="channel_updates_desc">إشعارات توفر إصدار جديد</string>
+    <string name="share_receipt_label">تسجيل فاتورة في مصاريف</string>
 </resources>

@@ -18,6 +18,8 @@ import com.gzesl.masareef.domain.IgnoreReason
 import com.gzesl.masareef.domain.IncomeClassifier
 import com.gzesl.masareef.domain.IncomeKind
 import com.gzesl.masareef.domain.PaydayCycleEngine
+import com.gzesl.masareef.domain.ReceiptParser
+import com.gzesl.masareef.domain.ReceiptScan
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -72,6 +74,13 @@ class MizanRepository(
         /** Prefix of [ExpenseEntity.sourcePackage] for expenses captured from an SMS; the sender follows. */
         const val SMS_SOURCE_PREFIX = "sms:"
         const val INCOME_SOURCE_SMS = "SMS"
+        const val SOURCE_RECEIPT = "RECEIPT"
+
+        /** A bank SMS for the same amount this close to a saved receipt is the same purchase. */
+        const val RECEIPT_SMS_MATCH_WINDOW_MILLIS = 30 * 60_000L
+
+        /** How far a receipt's printed time may be from an existing expense of the same amount. */
+        const val RECEIPT_MATCH_WINDOW_MILLIS = 3 * 60 * 60_000L
 
         /** Learned payer → income kind rules share the merchant rules table under this prefix. */
         const val INCOME_RULE_PREFIX = "income:"
@@ -370,6 +379,55 @@ class MizanRepository(
             .filter { IncomeKind.fromName(it.kind).addsToBalance }
             .sumOf { it.amount }
 
+    /** Reads the total, store, date and category from a receipt's recognised text. */
+    suspend fun scanReceiptText(text: String): ReceiptScan = ReceiptParser.parse(text, learnedRules())
+
+    fun receiptKey(text: String): String = BankMessageParser.notificationSignature(SOURCE_RECEIPT, text)
+
+    /** The expense already saved from this exact receipt, if the same photo is scanned again. */
+    suspend fun findSavedReceipt(text: String): ExpenseEntity? = dao.getExpenseByKey(receiptKey(text))
+
+    /**
+     * An expense that is probably the same purchase as a receipt: same amount, within three hours
+     * of the printed time, or on the same day when the receipt shows no time.
+     */
+    suspend fun findMatchingExpense(amount: Double, timestampMillis: Long, hasTime: Boolean): ExpenseEntity? {
+        val (from, to) = if (hasTime) {
+            (timestampMillis - RECEIPT_MATCH_WINDOW_MILLIS) to (timestampMillis + RECEIPT_MATCH_WINDOW_MILLIS)
+        } else {
+            val day = java.util.Calendar.getInstance().apply {
+                timeInMillis = timestampMillis
+                set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            day to (day + 86_400_000L - 1)
+        }
+        return dao.getExpensesBetween(from, to).firstOrNull { kotlin.math.abs(it.amount - amount) < 0.01 }
+    }
+
+    /** Saves a reviewed receipt as an expense; the receipt text is kept as the original message. */
+    suspend fun addReceiptExpense(
+        amount: Double,
+        category: ExpenseCategory,
+        merchant: String,
+        note: String,
+        timestampMillis: Long,
+        receiptText: String
+    ): Long {
+        val id = addExpense(
+            amount = amount,
+            category = category,
+            merchant = merchant,
+            note = note,
+            timestampMillis = timestampMillis,
+            source = SOURCE_RECEIPT,
+            rawMessage = receiptText.trim().ifBlank { null },
+            notificationKey = receiptText.takeIf { it.isNotBlank() }?.let { receiptKey(it) }
+        )
+        if (category != ExpenseCategory.OTHER) learnMerchantCategory(merchant, category)
+        return id
+    }
+
     suspend fun deleteExpense(expenseId: Long) {
         dao.deleteExpenseById(expenseId)
     }
@@ -539,6 +597,10 @@ class MizanRepository(
             // only treat it as the same purchase when the two alerts arrived almost together.
             return kotlin.math.abs(otherAt - postedAtMillis) <= UNKNOWN_MERCHANT_DUPLICATE_WINDOW_MILLIS
         }
+        // A receipt photo already saved for this purchase: the bank SMS is the same spend.
+        if (dao.getExpensesBetween(postedAtMillis - RECEIPT_SMS_MATCH_WINDOW_MILLIS, postedAtMillis + RECEIPT_SMS_MATCH_WINDOW_MILLIS)
+                .any { it.source == SOURCE_RECEIPT && kotlin.math.abs(it.amount - amount) < 0.01 }
+        ) return true
         if (dao.getNotificationExpensesSince(nearSince).any {
                 sameTransaction(it.amount, it.merchant, it.rawMessage, it.timestampMillis)
             }

@@ -219,6 +219,30 @@ class BankAlertIngestTest {
     }
 
     @Test
+    fun `receipt expenses are not doubled by the bank SMS for the same purchase`() = runBlocking {
+        val receipt = "ALBAIK\nTOTAL   48.00\n14/12/2026 21:40"
+        val scan = repo.scanReceiptText(receipt)
+        assertEquals(48.0, scan.amount!!, 0.001)
+        assertEquals(ExpenseCategory.DINING_COFFEE, scan.category)
+
+        // Paid by card: the SMS was already recorded, so the receipt review finds it.
+        repo.recordIncomingSms("AlRajhiBank", "شراء PoS\nبـSAR 48\nمن ALBAIK 12\nمدى *1234", t0)
+        assertEquals(48.0, repo.findMatchingExpense(48.0, t0 + 20 * 60_000, hasTime = true)!!.amount, 0.001)
+        assertEquals(null, repo.findMatchingExpense(48.0, t0 + 5 * 3_600_000L, hasTime = true))
+        assertEquals(null, repo.findMatchingExpense(49.0, t0, hasTime = true))
+
+        // Cash receipt saved first; a later SMS for the same amount is treated as the same spend.
+        val later = t0 + 10 * 3_600_000L
+        repo.addReceiptExpense(75.5, ExpenseCategory.FUEL_CAR, "Aldrees", "", later, "ALDREES\nTOTAL 75.50")
+        assertEquals(AlertIngestResult.Duplicate, repo.recordIncomingSms("AlRajhiBank", "شراء PoS\nبـSAR 75.50\nمن ALDREES 4410", later + 5 * 60_000))
+        assertEquals(2, expenses().size)
+
+        // Scanning the same receipt photo again is recognised.
+        assertEquals(75.5, repo.findSavedReceipt("ALDREES\nTOTAL 75.50")!!.amount, 0.001)
+        assertEquals(MizanRepository.SOURCE_RECEIPT, expenses().first { it.amount == 75.5 }.source)
+    }
+
+    @Test
     fun `Al Rajhi PoS notifications are recorded and counted`() = runBlocking {
         repo.recordIncomingBankAlert(bank, "شراء PoS", "بـSAR 18\nمن THAMER BR\nمدى-ابل باي *1234\nفي 08/12/26 09:15", postedAtMillis = t0)
         repo.recordIncomingBankAlert(bank, "شراء PoS", "عبر:*1234;مدى-ابل باي\nبـSAR 18.50\nلدى:Yazeed re\nفي:2026-12-08 13:02", postedAtMillis = t0 + 4 * 3_600_000L)

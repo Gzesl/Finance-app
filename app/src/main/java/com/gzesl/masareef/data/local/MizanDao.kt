@@ -189,6 +189,12 @@ interface MizanDao {
     @Query("SELECT COUNT(*) FROM expenses WHERE notificationKey = :key AND timestampMillis >= :sinceMillis")
     suspend fun countExpensesWithKeySince(key: String, sinceMillis: Long): Int
 
+    @Query("SELECT * FROM expenses WHERE timestampMillis BETWEEN :fromMillis AND :toMillis ORDER BY timestampMillis")
+    suspend fun getExpensesBetween(fromMillis: Long, toMillis: Long): List<ExpenseEntity>
+
+    @Query("SELECT * FROM expenses WHERE notificationKey = :key LIMIT 1")
+    suspend fun getExpenseByKey(key: String): ExpenseEntity?
+
     @Query("SELECT * FROM expenses WHERE source = 'NOTIFICATION' AND timestampMillis >= :sinceMillis")
     suspend fun getNotificationExpensesSince(sinceMillis: Long): List<ExpenseEntity>
 

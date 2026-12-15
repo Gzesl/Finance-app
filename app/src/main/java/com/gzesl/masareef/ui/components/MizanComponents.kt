@@ -589,7 +589,11 @@ fun ExpenseRowCard(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = if (expense.source == "NOTIFICATION" && expense.sourcePackage?.startsWith("sms:") != true) "إشعار ›" else "رسالة ›",
+                                text = when {
+                                    expense.source == "RECEIPT" -> "فاتورة ›"
+                                    expense.source == "NOTIFICATION" && expense.sourcePackage?.startsWith("sms:") != true -> "إشعار ›"
+                                    else -> "رسالة ›"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SkyTertiary,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
